@@ -1,0 +1,534 @@
+# Order Task
+
+Mini ERP for counter sales, purchases, returns, inventory, and reports. The UI is Blade, Tailwind CSS, and jQuery. Money is stored as integer paise. Stock changes only through `StockService`.
+
+## Requirements
+
+- PHP 8.3 or newer
+- Composer
+- Node.js 20.19+ or 22.12+ and npm
+- MySQL or MariaDB, or SQLite
+
+## Setup
+
+1. Install PHP dependencies:
+
+```bash
+composer install
+```
+
+2. Install frontend dependencies and build assets:
+
+```bash
+npm install
+npm run build
+```
+
+3. Create the environment file and application key:
+
+```bash
+copy .env.example .env
+php artisan key:generate
+```
+
+On macOS or Linux use `cp .env.example .env`.
+
+4. Configure the database in `.env`.
+
+SQLite (the `.env.example` default):
+
+```env
+DB_CONNECTION=sqlite
+```
+
+Then create the database file if it does not exist:
+
+```bash
+type nul > database/database.sqlite
+```
+
+On macOS or Linux use `touch database/database.sqlite`.
+
+MySQL or MariaDB:
+
+```env
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=order_task
+DB_USERNAME=root
+DB_PASSWORD=
+```
+
+Optional inventory setting:
+
+```env
+LOW_STOCK_THRESHOLD=10
+QUEUE_CONNECTION=database
+MAIL_MAILER=log
+```
+
+5. Run migrations and seed products, customers, and vendors:
+
+```bash
+php artisan migrate --seed
+```
+
+6. Serve the app. With Laravel Herd the site is available at `http://order-task.test`. Otherwise:
+
+```bash
+php artisan serve
+```
+
+For local frontend work you can also run `npm run dev`.
+
+## Queue worker
+
+Order confirmation mail is queued after a successful `POST /api/orders`. With `QUEUE_CONNECTION=database`, start a worker:
+
+```bash
+php artisan queue:work
+```
+
+The job builds a PDF bill, sends mail through the log mailer, and writes `Order confirmation sent.` to `storage/logs/laravel.log`. It retries up to 3 times with backoff of 10, 60, and 180 seconds.
+
+To process whatever is already queued and then exit:
+
+```bash
+php artisan queue:work --stop-when-empty
+```
+
+## Tests
+
+PHPUnit uses in-memory SQLite. Pest is not installed.
+
+```bash
+php artisan test
+```
+
+Or:
+
+```bash
+composer test
+```
+
+## API documentation
+
+Base URL: `http://order-task.test/api` (or `http://127.0.0.1:8000/api`).
+
+Send `Accept: application/json`. Money fields are integer paise (`22100` = ₹221.00). After a fresh `migrate --seed`, Assam Tea 500g (`TEA-500G`) is product id `7`. Invoice numbers, row ids, timestamps, and stock on hand change as the database is used.
+
+The three assignment endpoints are documented here. The sales screen also uses `GET /api/customers/lookup?email=` and `POST /api/orders/preview`.
+
+### POST /api/orders
+
+Creates a posted counter sale in one transaction: find or create the customer by email, merge duplicate product lines, check stock, calculate totals, reject underpayment, write the invoice and cash payment, deduct stock, and queue the confirmation job.
+
+Optional header: `Idempotency-Key` (max 100 characters). A repeated key returns the same invoice with HTTP 200 and does not deduct stock again. The first successful create returns HTTP 201.
+
+#### Sample request
+
+```http
+POST /api/orders
+Accept: application/json
+Content-Type: application/json
+Idempotency-Key: readme-sample-1
+```
+
+```json
+{
+  "customer_email": "readme.sample@example.com",
+  "customer_name": "Asha Rao",
+  "items": [
+    { "product_id": 7, "quantity": 1 }
+  ],
+  "amount_received": 25000
+}
+```
+
+`amount_received` is paise. `25000` is ₹250.00.
+
+#### Sample success response (201)
+
+```json
+{
+  "data": {
+    "id": 7,
+    "invoice_number": "INV-2026-0006",
+    "status": "posted",
+    "invoice_date": "2026-12-22",
+    "customer": {
+      "id": 16,
+      "name": "Asha Rao",
+      "email": "readme.sample@example.com",
+      "phone": null
+    },
+    "items": [
+      {
+        "id": 8,
+        "product_id": 7,
+        "product_code": "TEA-500G",
+        "product_name": "Assam Tea 500g",
+        "quantity": 1,
+        "unit_price_paise": 21000,
+        "tax_percent": "5.00",
+        "line_subtotal_paise": 21000,
+        "line_tax_paise": 1050,
+        "line_total_paise": 22050
+      }
+    ],
+    "subtotal_paise": 21000,
+    "tax_paise": 1050,
+    "round_off_paise": 50,
+    "grand_total_paise": 22100,
+    "amount_received_paise": 25000,
+    "balance_returned_paise": 2900,
+    "change_denominations": {
+      "notes": [
+        { "denomination_rupees": 20, "count": 1 },
+        { "denomination_rupees": 5, "count": 1 },
+        { "denomination_rupees": 2, "count": 2 }
+      ],
+      "remaining_paise": 0
+    },
+    "payment_status": "paid",
+    "payments": [
+      {
+        "id": 6,
+        "amount_paise": 22100,
+        "method": "cash",
+        "paid_at": "2026-12-22T22:46:56+00:00"
+      }
+    ],
+    "posted_at": "2026-12-22T22:46:56+00:00"
+  }
+}
+```
+
+Invoice numbers, IDs, and timestamps vary. Totals for this product and quantity stay the same: tax ₹10.50, round-off +₹0.50, grand total ₹221.00, change ₹29.00.
+
+#### Sample insufficient-stock response (422)
+
+```json
+{
+  "message": "Insufficient stock for Packaged Drinking Water 1L. Available quantity: 1.",
+  "errors": {
+    "items": [
+      "Insufficient stock for Packaged Drinking Water 1L. Available quantity: 1."
+    ]
+  },
+  "product_id": 20,
+  "product_name": "Packaged Drinking Water 1L",
+  "available_quantity": 1,
+  "requested_quantity": 5
+}
+```
+
+#### Sample underpayment response (422)
+
+Request with the same tea line and `"amount_received": 100`:
+
+```json
+{
+  "message": "Amount received is below the grand total.",
+  "errors": {
+    "amount_received": [
+      "Amount received is below the grand total."
+    ]
+  },
+  "amount_received_paise": 100,
+  "grand_total_paise": 22100
+}
+```
+
+Validation failures for missing fields also return 422 with an `errors` object.
+
+### GET /api/customers/{email}/orders
+
+Paginated order history for one customer, newest first, with customer, items, and payments eager loaded. Page size is 15. URL-encode the email.
+
+Unknown email: 404. Invalid email: 422.
+
+#### Sample request
+
+```http
+GET /api/customers/readme.sample@example.com/orders
+Accept: application/json
+```
+
+#### Sample success response (200)
+
+```json
+{
+  "data": [
+    {
+      "id": 7,
+      "invoice_number": "INV-2026-0006",
+      "status": "posted",
+      "invoice_date": "2026-12-22",
+      "customer": {
+        "id": 16,
+        "name": "Asha Rao",
+        "email": "readme.sample@example.com",
+        "phone": null
+      },
+      "items": [
+        {
+          "id": 8,
+          "product_id": 7,
+          "product_code": "TEA-500G",
+          "product_name": "Assam Tea 500g",
+          "quantity": 1,
+          "unit_price_paise": 21000,
+          "tax_percent": "5.00",
+          "line_subtotal_paise": 21000,
+          "line_tax_paise": 1050,
+          "line_total_paise": 22050
+        }
+      ],
+      "subtotal_paise": 21000,
+      "tax_paise": 1050,
+      "round_off_paise": 50,
+      "grand_total_paise": 22100,
+      "amount_received_paise": 25000,
+      "balance_returned_paise": 2900,
+      "change_denominations": {
+        "notes": [
+          { "denomination_rupees": 20, "count": 1 },
+          { "denomination_rupees": 5, "count": 1 },
+          { "denomination_rupees": 2, "count": 2 }
+        ],
+        "remaining_paise": 0
+      },
+      "payment_status": "paid",
+      "payments": [
+        {
+          "id": 6,
+          "amount_paise": 22100,
+          "method": "cash",
+          "paid_at": "2026-12-22T22:46:56+00:00"
+        }
+      ],
+      "posted_at": "2026-12-22T22:46:56+00:00"
+    }
+  ],
+  "links": {
+    "first": "http://order-task.test/api/customers/readme.sample@example.com/orders?page=1",
+    "last": "http://order-task.test/api/customers/readme.sample@example.com/orders?page=1",
+    "prev": null,
+    "next": null
+  },
+  "meta": {
+    "current_page": 1,
+    "from": 1,
+    "last_page": 1,
+    "path": "http://order-task.test/api/customers/readme.sample@example.com/orders",
+    "per_page": 15,
+    "to": 1,
+    "total": 1
+  }
+}
+```
+
+### GET /api/products/low-stock
+
+Active products whose stock is at or below the threshold. If `reorder_level` is set, that value is the threshold. Otherwise the product uses `threshold` from the query string, or `LOW_STOCK_THRESHOLD` / `config('inventory.low_stock_threshold')` (default 10).
+
+#### Sample request
+
+```http
+GET /api/products/low-stock
+Accept: application/json
+```
+
+```http
+GET /api/products/low-stock?threshold=5
+Accept: application/json
+```
+
+A negative or non-integer `threshold` returns 422.
+
+#### Sample success response (200)
+
+Default threshold of 10. Names are sorted A–Z. Stock on hand below is from a running database after seed; a fresh seed starts Packaged Drinking Water 1L at `0`.
+
+```json
+{
+  "data": [
+    {
+      "id": 17,
+      "code": "PEN-BLU",
+      "name": "Blue Ball Pen Pack of 10",
+      "unit_price_paise": 8000,
+      "tax_percent": "12.00",
+      "stock_on_hand": 2,
+      "reorder_level": 8,
+      "is_active": true
+    },
+    {
+      "id": 14,
+      "code": "DETG-1KG",
+      "name": "Detergent Powder 1kg",
+      "unit_price_paise": 12500,
+      "tax_percent": "18.00",
+      "stock_on_hand": 14,
+      "reorder_level": 16,
+      "is_active": true
+    },
+    {
+      "id": 12,
+      "code": "SHAMP-180",
+      "name": "Herbal Shampoo 180ml",
+      "unit_price_paise": 16500,
+      "tax_percent": "18.00",
+      "stock_on_hand": 9,
+      "reorder_level": null,
+      "is_active": true
+    },
+    {
+      "id": 19,
+      "code": "BULB-9W",
+      "name": "LED Bulb 9W",
+      "unit_price_paise": 14500,
+      "tax_percent": "18.00",
+      "stock_on_hand": 11,
+      "reorder_level": 12,
+      "is_active": true
+    },
+    {
+      "id": 20,
+      "code": "WATER-1L",
+      "name": "Packaged Drinking Water 1L",
+      "unit_price_paise": 2000,
+      "tax_percent": "18.00",
+      "stock_on_hand": 1,
+      "reorder_level": null,
+      "is_active": true
+    },
+    {
+      "id": 3,
+      "code": "SUGAR-5KG",
+      "name": "Refined Sugar 5kg",
+      "unit_price_paise": 24500,
+      "tax_percent": "5.00",
+      "stock_on_hand": 8,
+      "reorder_level": null,
+      "is_active": true
+    },
+    {
+      "id": 5,
+      "code": "OIL-1L",
+      "name": "Sunflower Oil 1L",
+      "unit_price_paise": 16500,
+      "tax_percent": "5.00",
+      "stock_on_hand": 18,
+      "reorder_level": 20,
+      "is_active": true
+    },
+    {
+      "id": 9,
+      "code": "MILK-1L",
+      "name": "Toned Milk 1L",
+      "unit_price_paise": 6200,
+      "tax_percent": "0.00",
+      "stock_on_hand": 3,
+      "reorder_level": null,
+      "is_active": true
+    },
+    {
+      "id": 6,
+      "code": "DAL-1KG",
+      "name": "Toor Dal 1kg",
+      "unit_price_paise": 14200,
+      "tax_percent": "5.00",
+      "stock_on_hand": 6,
+      "reorder_level": 12,
+      "is_active": true
+    },
+    {
+      "id": 2,
+      "code": "WHEAT-10KG",
+      "name": "Whole Wheat Atta 10kg",
+      "unit_price_paise": 52000,
+      "tax_percent": "5.00",
+      "stock_on_hand": 4,
+      "reorder_level": null,
+      "is_active": true
+    }
+  ]
+}
+```
+
+## Schema overview
+
+Full column lists are in [`docs/schema.md`](docs/schema.md).
+
+| Table | Role |
+| --- | --- |
+| `products` | Catalog, selling price, tax, `stock_on_hand`, optional `reorder_level`. Soft deleted. `stock_on_hand >= 0`. |
+| `customers` | Counter-sale customers, unique email. Soft deleted. |
+| `vendors` | Purchase vendors. Soft deleted. |
+| `number_sequences` | Per-type, per-year counters for `INV-`, `PUR-`, `CN-`, and `DN-` numbers. Unique `(type, year)`. |
+| `sales_invoices` / `sales_invoice_items` | Sales documents. Line snapshots of code, name, price, and tax. Unique `(sales_invoice_id, product_id)`. |
+| `purchase_invoices` / `purchase_invoice_items` | Purchase documents. Unique vendor bill per vendor. Unique `(purchase_invoice_id, product_id)`. |
+| `credit_notes` / `credit_note_items` | Returns against a posted sales invoice. |
+| `debit_notes` / `debit_note_items` | Returns against a posted purchase invoice. |
+| `payments` | Morph many on sales or purchase invoices. |
+| `stock_movements` | Append-only ledger: `purchase`, `sale`, `credit_note`, `debit_note`, `adjustment`, `reversal`. Stores signed `quantity_change` and `stock_after`. |
+
+Documents use statuses `draft`, `posted`, and `cancelled`. Posted rows stay on record. Cancel writes a reason and, when stock had moved, opposite `reversal` movements.
+
+## Module overview
+
+| Module | What it does |
+| --- | --- |
+| Dashboard | Today and month sales, month purchases, low-stock count, 7-day sales chart, top 5 products, low-stock panel with Create Purchase, recent invoices. Chart JSON: `/dashboard/charts/sales`, `/dashboard/charts/top-products`. |
+| Products | CRUD, search, stock on hand, low-stock badge. Opening stock is applied through `StockService`. |
+| Customers | CRUD and order history on the customer view. |
+| Vendors | CRUD and purchase history on the vendor view. |
+| Sales invoices | Counter sale from New Sales Invoice (`POST /api/orders`), list, view, draft edit, cancel with reason, print, PDF. |
+| Credit notes | Return against a posted sales invoice. Quantity cannot exceed sold minus already credited on posted notes. Posting adds stock. Numbers use `CN-`. |
+| Purchase invoices | Draft, edit, post (`PUR-` number, stock in), cancel, print, PDF. |
+| Debit notes | Return against a posted purchase invoice. Posting deducts stock and cannot take stock below zero. Numbers use `DN-`. |
+| Inventory | Current stock with low-stock filter, stock ledger filterable by product, date, and type, manual adjustment with signed quantity and required reason. |
+| Reports | Sales, purchases, stock valuation (`stock_on_hand * unit_price_paise`), customer outstanding, vendor outstanding. Each report has filters, totals, and CSV export. |
+
+Business logic lives in services (`OrderService`, `StockService`, `InvoiceCalculator`, `DocumentNumberService`, and the document services). Controllers validate with Form Requests and return API Resources or Blade views.
+
+## Assumptions and Trade-offs
+
+### Rounding to the nearest rupee
+
+Each line tax is `round(line_subtotal * tax_percent / 100)` to the nearest paisa. The invoice grand total is then rounded to the nearest rupee (100 paise). `round_off_paise` stores the signed difference. Example: line total 22050 paise rounds to 22100, so round-off is +50. A remainder of 50 paise or more rounds up.
+
+Change is broken into ₹500, ₹200, ₹100, ₹50, ₹20, ₹10, ₹5, ₹2, and ₹1. Any leftover paise is returned as `remaining_paise`.
+
+### Wireframe sample amounts
+
+The sales wireframe showed sample line totals and bill totals as layout examples. Those figures do not always follow quantity × unit price, per-line tax rounding, and nearest-rupee grand total. The screen therefore treats the server as the source of truth: live totals come from `POST /api/orders/preview`, and the posted bill comes from `POST /api/orders`. Displayed amounts follow `InvoiceCalculator`, even when that differs from a mockup number.
+
+### Integer paise for money
+
+All money columns are integers named `*_paise`. Calculations use integer arithmetic. The sales screen accepts rupees with up to two decimal places and converts them to paise before calling the API.
+
+### Locking strategy
+
+Stock updates lock product rows with `lockForUpdate` in ascending product id order, then update `stock_on_hand` and append a `stock_movements` row, all inside the caller’s transaction. Document numbers lock the matching `number_sequences` row in the same transaction as the document insert. Sales, purchases, credit notes, debit notes, cancels, and adjustments share this path so concurrent posts cannot oversell or skip a number.
+
+### Posted documents are never hard deleted
+
+Posted sales invoices, purchase invoices, credit notes, and debit notes stay on record. The later action is cancel with a required reason. Cancelling a posted document writes opposite `reversal` stock movements. Draft sales and purchase invoices can be edited. Soft deletes are used for catalog records such as products, customers, and vendors.
+
+### No authentication on the API
+
+The assignment API is open: `POST /api/orders`, customer order history, and low-stock accept requests with no token or session login. The web UI is likewise open. CSRF still applies to browser form posts. Identity, roles, and audit (`created_by`) are left for later.
+
+### Future scope
+
+- Authentication, authorization, and per-user audit fields
+- Recording purchase payments and later customer receipts (counter sales write one cash payment for the grand total)
+- SMTP or another real mail transport instead of the log mailer
+- Cost-based stock valuation (the current report uses selling `unit_price_paise`)
+- Multi-warehouse stock
+- Restoring cancelled or soft-deleted records from the UI
+- Rate limiting and API tokens for the public order endpoints
