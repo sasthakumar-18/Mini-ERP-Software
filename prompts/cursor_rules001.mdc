@@ -1,0 +1,52 @@
+---
+description: Business rules for the mini ERP (stock, documents, totals)
+alwaysApply: true
+---
+
+# Stock
+- Stock changes ONLY through StockService, which locks product rows with
+  lockForUpdate in ascending id order, updates stock_on_hand, and writes a
+  stock_movements row with stock_after, all in the caller's transaction.
+- Sales invoice posted: movement type "sale", negative quantity.
+- Purchase invoice posted: movement type "purchase", positive quantity.
+- Credit note posted: movement type "credit_note", positive quantity.
+- Debit note posted: movement type "debit_note", negative quantity.
+- Cancelling a posted document writes opposite "reversal" movements.
+- A sale or debit note must never take stock below zero.
+- stock_movements is append-only: no updates, no deletes.
+
+# Returns
+- Credit note item quantity <= original sold quantity minus quantity already on
+  posted credit notes for that sales_invoice_item.
+- Debit note item quantity follows the same rule against purchase_invoice_items.
+- Credit notes must reference a sales invoice; debit notes a purchase invoice.
+
+# Totals and money
+- Money is stored as integer paise (columns named *_paise). Never use floats for money.
+- line_subtotal = quantity * unit price.
+- line_tax = round(line_subtotal * tax_percent / 100).
+- grand_total is rounded to the nearest rupee (100 paise); round_off_paise stores the difference (signed).
+- Snapshot product_code, product_name, unit price and tax_percent on every line item.
+- Merge duplicate product lines before saving (UNIQUE invoice_id + product_id).
+
+# Payments
+- A counter sale creates one payments row for the grand total.
+- amount_received below the grand total is rejected on POST /api/orders.
+- POST /api/orders supports an Idempotency-Key header; a repeated key returns the same invoice.
+
+# Documents
+- Statuses: draft, posted, cancelled.
+- Posted documents are immutable: no edit, no hard delete; only cancel (with reason).
+- Edit is allowed only in draft status.
+- Document numbers come from number_sequences (e.g. INV-2026-0001), incremented
+  under lockForUpdate inside the same transaction as the document insert.
+
+# Code structure
+- Business logic lives in services (StockService, DocumentNumberService,
+  InvoiceCalculator, OrderService), not in controllers.
+- Use Form Requests for validation and API Resources for JSON responses.
+- Dispatch the order-confirmation job after commit.
+
+# Frontend
+- Blade, Tailwind CSS and jQuery only. No React or Vue.
+- jQuery AJAX must send the CSRF token and show server validation errors inline.

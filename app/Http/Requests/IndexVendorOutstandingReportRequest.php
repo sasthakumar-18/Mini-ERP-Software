@@ -1,0 +1,36 @@
+<?php
+
+namespace App\Http\Requests;
+
+use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+
+class IndexVendorOutstandingReportRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    /**
+     * @return array<string, ValidationRule|array<mixed>|string>
+     */
+    public function rules(): array
+    {
+        return [
+            'q' => ['nullable', 'string', 'max:150'],
+            'vendor_id' => ['nullable', 'integer', Rule::exists('vendors', 'id')],
+            'include_settled' => ['nullable', 'boolean'],
+        ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $this->merge([
+            'q' => $this->filled('q') ? trim($this->string('q')->toString()) : null,
+            'vendor_id' => $this->filled('vendor_id') ? $this->input('vendor_id') : null,
+            'include_settled' => $this->boolean('include_settled'),
+        ]);
+    }
+}

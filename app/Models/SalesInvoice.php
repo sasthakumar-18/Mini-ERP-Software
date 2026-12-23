@@ -1,0 +1,84 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\DocumentStatus;
+use App\Enums\PaymentStatus;
+use Database\Factories\SalesInvoiceFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+#[Fillable([
+    'invoice_number',
+    'customer_id',
+    'status',
+    'invoice_date',
+    'subtotal_paise',
+    'tax_paise',
+    'round_off_paise',
+    'grand_total_paise',
+    'amount_received_paise',
+    'balance_returned_paise',
+    'payment_status',
+    'idempotency_key',
+    'notes',
+    'created_by',
+    'posted_at',
+    'cancelled_at',
+    'cancel_reason',
+])]
+class SalesInvoice extends Model
+{
+    /** @use HasFactory<SalesInvoiceFactory> */
+    use HasFactory, SoftDeletes;
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'status' => DocumentStatus::class,
+            'invoice_date' => 'date',
+            'subtotal_paise' => 'integer',
+            'tax_paise' => 'integer',
+            'round_off_paise' => 'integer',
+            'grand_total_paise' => 'integer',
+            'amount_received_paise' => 'integer',
+            'balance_returned_paise' => 'integer',
+            'payment_status' => PaymentStatus::class,
+            'posted_at' => 'datetime',
+            'cancelled_at' => 'datetime',
+        ];
+    }
+
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(SalesInvoiceItem::class);
+    }
+
+    public function creditNotes(): HasMany
+    {
+        return $this->hasMany(CreditNote::class);
+    }
+
+    public function payments(): MorphMany
+    {
+        return $this->morphMany(Payment::class, 'payable');
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+}

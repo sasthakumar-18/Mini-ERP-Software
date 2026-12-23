@@ -1,0 +1,97 @@
+@extends('layouts.app')
+
+@section('title', $invoice->invoice_number)
+
+@section('content')
+    <x-card :title="$invoice->invoice_number">
+        <x-slot:actions>
+            <x-button href="{{ route('purchases.invoices.print', $invoice) }}" variant="secondary">Print</x-button>
+            <x-button href="{{ route('purchases.invoices.pdf', $invoice) }}" variant="secondary">Download PDF</x-button>
+            @if ($invoice->status === \App\Enums\DocumentStatus::Posted)
+                <x-button href="{{ route('purchases.debit-notes.create', ['purchase_invoice_id' => $invoice->id]) }}" variant="secondary">Debit note</x-button>
+            @endif
+            @if ($invoice->status === \App\Enums\DocumentStatus::Draft)
+                <x-button href="{{ route('purchases.invoices.edit', $invoice) }}" variant="secondary">Edit</x-button>
+                <form method="POST" action="{{ route('purchases.invoices.post', $invoice) }}" data-ajax-form>
+                    @csrf
+                    <x-button type="submit">Post invoice</x-button>
+                </form>
+            @endif
+            @if ($invoice->status !== \App\Enums\DocumentStatus::Cancelled)
+                <x-button
+                    type="button"
+                    variant="danger"
+                    data-modal-open="cancel-invoice"
+                    data-cancel-url="{{ route('purchases.invoices.cancel', $invoice) }}"
+                    data-cancel-name="{{ $invoice->invoice_number }}"
+                >Cancel invoice</x-button>
+            @endif
+        </x-slot:actions>
+
+        <dl class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+                <dt class="text-xs font-medium uppercase tracking-wide text-slate-500">Date</dt>
+                <dd class="mt-1 text-sm text-slate-900">{{ $invoice->invoice_date?->toDateString() }}</dd>
+            </div>
+            <div>
+                <dt class="text-xs font-medium uppercase tracking-wide text-slate-500">Status</dt>
+                <dd class="mt-1"><x-status-badge :status="$invoice->status" /></dd>
+            </div>
+            <div>
+                <dt class="text-xs font-medium uppercase tracking-wide text-slate-500">Vendor</dt>
+                <dd class="mt-1 text-sm text-slate-900">{{ $invoice->vendor?->name }}</dd>
+            </div>
+            <div>
+                <dt class="text-xs font-medium uppercase tracking-wide text-slate-500">Vendor bill</dt>
+                <dd class="mt-1 text-sm text-slate-900">{{ $invoice->vendor_bill_number ?: '—' }}</dd>
+            </div>
+        </dl>
+
+        @if ($invoice->notes)
+            <p class="mt-4 text-sm text-slate-700">{{ $invoice->notes }}</p>
+        @endif
+
+        @if ($invoice->status === \App\Enums\DocumentStatus::Cancelled)
+            <p class="mt-4 text-sm text-red-700">Cancelled{{ $invoice->cancelled_at ? ' on '.$invoice->cancelled_at->toDayDateTimeString() : '' }}: {{ $invoice->cancel_reason }}</p>
+        @endif
+    </x-card>
+
+    <x-card title="Items">
+        <x-table>
+            <x-slot:head>
+                <tr>
+                    <th class="px-4 py-3">Code</th>
+                    <th class="px-4 py-3">Product</th>
+                    <th class="px-4 py-3">Qty</th>
+                    <th class="px-4 py-3">Unit cost</th>
+                    <th class="px-4 py-3">Tax %</th>
+                    <th class="px-4 py-3">Line total</th>
+                </tr>
+            </x-slot:head>
+
+            @foreach ($invoice->items as $item)
+                <tr>
+                    <td class="px-4 py-3 font-medium text-slate-900">{{ $item->product_code }}</td>
+                    <td class="px-4 py-3">{{ $item->product_name }}</td>
+                    <td class="px-4 py-3">{{ $item->quantity }}</td>
+                    <td class="px-4 py-3"><x-money :paise="$item->unit_cost_paise" /></td>
+                    <td class="px-4 py-3">{{ $item->tax_percent }}</td>
+                    <td class="px-4 py-3"><x-money :paise="$item->line_total_paise" /></td>
+                </tr>
+            @endforeach
+        </x-table>
+
+        <dl class="mt-4 ml-auto grid max-w-sm grid-cols-2 gap-y-1 text-sm">
+            <dt class="text-slate-500">Subtotal</dt>
+            <dd class="text-right"><x-money :paise="$invoice->subtotal_paise" /></dd>
+            <dt class="text-slate-500">Tax</dt>
+            <dd class="text-right"><x-money :paise="$invoice->tax_paise" /></dd>
+            <dt class="text-slate-500">Round off</dt>
+            <dd class="text-right"><x-money :paise="$invoice->round_off_paise" /></dd>
+            <dt class="font-medium text-slate-900">Grand total</dt>
+            <dd class="text-right font-semibold"><x-money :paise="$invoice->grand_total_paise" /></dd>
+        </dl>
+    </x-card>
+
+    @include('sales.invoices.partials.cancel-modal')
+@endsection
