@@ -10,17 +10,21 @@ use RuntimeException;
 
 class DocumentNumberService
 {
+    public function __construct(private CurrentCompany $currentCompany) {}
+
     public function next(NumberSequenceType $type, ?int $year = null): string
     {
         $this->assertRunningInTransaction();
 
+        $companyId = $this->currentCompany->requireId();
         $year ??= (int) now()->year;
 
-        $this->ensureSequenceExists($type, $year);
+        $this->ensureSequenceExists($companyId, $type, $year);
 
-        // Lock this type/year row so concurrent inserts cannot read the same last_number.
+        // Lock this company/type/year row so concurrent inserts cannot read the same last_number.
         // The lock stays held until the caller's transaction commits with the document.
         $sequence = NumberSequence::query()
+            ->where('company_id', $companyId)
             ->where('type', $type)
             ->where('year', $year)
             ->lockForUpdate()
@@ -37,9 +41,10 @@ class DocumentNumberService
         );
     }
 
-    private function ensureSequenceExists(NumberSequenceType $type, int $year): void
+    private function ensureSequenceExists(int $companyId, NumberSequenceType $type, int $year): void
     {
         $exists = NumberSequence::query()
+            ->where('company_id', $companyId)
             ->where('type', $type)
             ->where('year', $year)
             ->exists();
@@ -55,7 +60,7 @@ class DocumentNumberService
                 'last_number' => 0,
             ]);
         } catch (UniqueConstraintViolationException) {
-            // Another transaction inserted the same type/year row first.
+            // Another transaction inserted the same company/type/year row first.
         }
     }
 

@@ -67,7 +67,10 @@ class ReportManagementTest extends TestCase
             ->assertDontSee('INV-2026-4003')
             ->assertDontSee('INV-2026-4004')
             ->assertSee('Totals (2 invoices)')
-            ->assertSee('₹354.00');
+            ->assertSee('₹354.00')
+            ->assertSee('Created by')
+            ->assertSee('Updated by')
+            ->assertSee($this->user->name);
     }
 
     public function test_sales_report_csv_export_includes_filtered_rows_and_totals(): void

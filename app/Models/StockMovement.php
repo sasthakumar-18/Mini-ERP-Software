@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Enums\StockMovementType;
+use App\Models\Concerns\Auditable;
+use App\Models\Concerns\BelongsToCompany;
 use Database\Factories\StockMovementFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -19,12 +21,16 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'reference_type',
     'reference_id',
     'reason',
-    'created_by',
 ])]
 class StockMovement extends Model
 {
     /** @use HasFactory<StockMovementFactory> */
-    use HasFactory;
+    use Auditable, BelongsToCompany, HasFactory;
+
+    public function auditsUpdatedBy(): bool
+    {
+        return false;
+    }
 
     public const UPDATED_AT = null;
 
@@ -48,11 +54,6 @@ class StockMovement extends Model
     public function reference(): MorphTo
     {
         return $this->morphTo();
-    }
-
-    public function creator(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'created_by');
     }
 
     public function sourceLabel(): ?string

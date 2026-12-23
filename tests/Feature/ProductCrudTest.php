@@ -50,7 +50,25 @@ class ProductCrudTest extends TestCase
             ->assertSee('Stock on hand')
             ->assertSee('Packaged Drinking Water 1L')
             ->assertSee('Low Stock')
-            ->assertSee('Inactive Soap');
+            ->assertSee('Inactive Soap')
+            ->assertSee('S.NO');
+    }
+
+    public function test_product_view_shows_created_and_updated_by(): void
+    {
+        $this->travelTo('2026-12-23 10:00:00');
+
+        $product = Product::factory()->create([
+            'name' => 'Assam Tea 500g',
+        ]);
+
+        $this->get(route('products.show', $product))
+            ->assertOk()
+            ->assertSee('Assam Tea 500g')
+            ->assertSee('Created by')
+            ->assertSee('Updated by')
+            ->assertSee($this->user->name)
+            ->assertSee('Wed, Dec 23, 2026 10:00 AM');
     }
 
     public function test_valid_product_is_created_with_opening_stock_movement(): void
@@ -77,6 +95,23 @@ class ProductCrudTest extends TestCase
             'stock_after' => 12,
             'reason' => 'Opening stock',
         ]);
+    }
+
+    public function test_duplicate_product_code_is_rejected_in_the_same_company(): void
+    {
+        Product::factory()->create(['code' => 'TEA-500G']);
+
+        $this->postJson(route('products.store'), [
+            'code' => 'TEA-500G',
+            'name' => 'Duplicate Tea',
+            'unit_price' => '210.00',
+            'tax_percent' => '5',
+            'opening_stock' => 1,
+            'is_active' => true,
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors([
+                'code' => 'The code has already been taken.',
+            ]);
     }
 
     public function test_store_returns_422_when_required_product_fields_are_missing(): void

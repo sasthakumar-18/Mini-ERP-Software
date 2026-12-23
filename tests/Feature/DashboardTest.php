@@ -14,6 +14,17 @@ class DashboardTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_dashboard_header_shows_the_signed_in_user_menu(): void
+    {
+        $this->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Signed in as')
+            ->assertSee($this->user->name)
+            ->assertSee('Logout')
+            ->assertSee('Account menu')
+            ->assertDontSee('Sign out');
+    }
+
     public function test_dashboard_shows_posted_sales_purchases_and_low_stock_count(): void
     {
         $this->travelTo('2026-12-23 10:00:00');
@@ -98,7 +109,10 @@ class DashboardTest extends TestCase
             ->assertOk()
             ->assertSeeInOrder(['INV-2026-2002', 'INV-2026-2001'])
             ->assertSee('Asha Rao')
-            ->assertSee('Recent invoices');
+            ->assertSee('Recent invoices')
+            ->assertSee('Created by')
+            ->assertSee('Updated by')
+            ->assertSee($this->user->name);
     }
 
     public function test_sales_chart_endpoint_returns_seven_days_of_posted_totals(): void

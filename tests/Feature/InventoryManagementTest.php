@@ -32,7 +32,10 @@ class InventoryManagementTest extends TestCase
             ->assertSee('Assam Tea 500g')
             ->assertSee('18')
             ->assertSee('Stock ledger')
-            ->assertSee('Adjust stock');
+            ->assertSee('Adjust stock')
+            ->assertSee('Created by')
+            ->assertSee('Updated by')
+            ->assertSee($this->user->name);
     }
 
     public function test_inventory_low_stock_filter_hides_products_above_the_threshold(): void
@@ -130,7 +133,9 @@ class InventoryManagementTest extends TestCase
             ->assertSee($invoice->invoice_number)
             ->assertSee(route('sales.invoices.show', $invoice), false)
             ->assertSee('-2')
-            ->assertSee('8');
+            ->assertSee('8')
+            ->assertSee('Created by')
+            ->assertSee($this->user->name);
     }
 
     public function test_manual_adjustment_updates_stock_through_the_ledger(): void

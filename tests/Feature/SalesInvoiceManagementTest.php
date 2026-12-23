@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\CompanyRole;
 use App\Enums\DocumentStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\StockMovementType;
@@ -39,8 +40,10 @@ class SalesInvoiceManagementTest extends TestCase
         SalesInvoice::factory()->count(15)->sequence(fn ($sequence) => [
             'invoice_number' => sprintf('INV-2026-%04d', $sequence->index + 200),
         ])->create([
-            'invoice_date' => '2026-10-01',
+            'invoice_date' => '2026-12-05',
         ]);
+
+        $this->travelTo('2026-12-23 10:00:00');
 
         $this->get(route('sales.invoices.index', ['q' => 'INV-2026-0101']))
             ->assertOk()
@@ -58,22 +61,33 @@ class SalesInvoiceManagementTest extends TestCase
             ->assertDontSee('INV-2026-0102')
             ->assertSee('Paid');
 
-        $this->get(route('sales.invoices.index', ['page' => 2]))
+        $this->get(route('sales.invoices.index', [
+            'from_date' => '2026-12-01',
+            'to_date' => '2026-12-31',
+            'per_page' => 10,
+            'page' => 2,
+        ]))
             ->assertOk()
-            ->assertSee('Sales invoices');
+            ->assertSee('Sales invoices')
+            ->assertSee('Showing');
     }
 
     public function test_invoice_list_shows_payment_status_badges(): void
     {
         SalesInvoice::factory()->create([
             'invoice_number' => 'INV-2026-0201',
+            'invoice_date' => '2026-12-10',
             'payment_status' => PaymentStatus::Partial,
         ]);
+
+        $this->travelTo('2026-12-23 10:00:00');
 
         $this->get(route('sales.invoices.index'))
             ->assertOk()
             ->assertSee('INV-2026-0201')
-            ->assertSee('Partial');
+            ->assertSee('Partial')
+            ->assertSee('S.NO')
+            ->assertSee('Party name');
     }
 
     public function test_invoice_view_page_shows_items_and_payment_status(): void
@@ -92,7 +106,10 @@ class SalesInvoiceManagementTest extends TestCase
             ->assertSee('Assam Tea 500g')
             ->assertSee('paid')
             ->assertSee('Download PDF')
-            ->assertSee('Print');
+            ->assertSee('Print')
+            ->assertSee('Created by')
+            ->assertSee('Updated by')
+            ->assertSee($this->user->name);
     }
 
     public function test_draft_invoice_can_be_edited_without_changing_stock(): void
@@ -139,6 +156,111 @@ class SalesInvoiceManagementTest extends TestCase
     public function test_posted_invoice_cannot_be_edited(): void
     {
         $invoice = SalesInvoice::factory()->posted()->create();
+
+        $this->get(route('sales.invoices.edit', $invoice))
+            ->assertRedirect(route('sales.invoices.show', $invoice));
+
+        $this->put(route('sales.invoices.update', $invoice), [
+            'customer_id' => $invoice->customer_id,
+            'invoice_date' => '2026-12-22',
+            'items' => [
+                ['product_id' => Product::factory()->create()->id, 'quantity' => 1],
+            ],
+            'amount_received' => '10.00',
+        ])->assertForbidden();
+    }
+
+    public function test_unpaid_posted_invoice_can_be_edited_and_adjusts_stock(): void
+    {
+        Queue::fake([SendOrderConfirmation::class]);
+
+        $product = Product::factory()->create([
+            'unit_price_paise' => 10000,
+            'tax_percent' => 0,
+            'stock_on_hand' => 10,
+        ]);
+
+        $this->postJson('/api/orders', [
+            'customer_email' => 'unpaid-edit@example.com',
+            'customer_name' => 'Unpaid Edit',
+            'items' => [
+                ['product_id' => $product->id, 'quantity' => 2],
+            ],
+            'payment_status' => PaymentStatus::Unpaid->value,
+        ])->assertCreated();
+
+        $invoice = SalesInvoice::query()->firstOrFail();
+
+        $this->get(route('sales.invoices.edit', $invoice))->assertOk();
+
+        $this->put(route('sales.invoices.update', $invoice), [
+            'customer_id' => $invoice->customer_id,
+            'invoice_date' => '2026-12-22',
+            'notes' => 'Corrected unpaid bill',
+            'items' => [
+                ['product_id' => $product->id, 'quantity' => 3],
+            ],
+            'amount_received' => '0',
+        ])->assertRedirect(route('sales.invoices.show', $invoice));
+
+        $invoice->refresh();
+        $this->assertSame(DocumentStatus::Posted, $invoice->status);
+        $this->assertSame(PaymentStatus::Unpaid, $invoice->payment_status);
+        $this->assertSame(3, $invoice->items()->first()->quantity);
+        $this->assertSame(30000, $invoice->grand_total_paise);
+        $this->assertSame(7, $product->fresh()->stock_on_hand);
+
+        $this->post(route('sales.invoices.cancel', $invoice), [
+            'cancel_reason' => 'Corrected bill cancelled',
+        ])->assertRedirect(route('sales.invoices.show', $invoice));
+
+        $this->assertSame(DocumentStatus::Cancelled, $invoice->fresh()->status);
+        $this->assertSame(10, $product->fresh()->stock_on_hand);
+    }
+
+    public function test_unpaid_posted_invoice_update_can_change_the_rate(): void
+    {
+        Queue::fake([SendOrderConfirmation::class]);
+
+        $product = Product::factory()->create([
+            'unit_price_paise' => 10000,
+            'tax_percent' => 0,
+            'stock_on_hand' => 10,
+        ]);
+
+        $this->postJson('/api/orders', [
+            'customer_email' => 'rate-edit@example.com',
+            'customer_name' => 'Rate Edit',
+            'items' => [
+                ['product_id' => $product->id, 'quantity' => 2],
+            ],
+            'payment_status' => PaymentStatus::Unpaid->value,
+        ])->assertCreated();
+
+        $invoice = SalesInvoice::query()->firstOrFail();
+
+        $this->put(route('sales.invoices.update', $invoice), [
+            'customer_id' => $invoice->customer_id,
+            'invoice_date' => '2026-12-22',
+            'items' => [
+                ['product_id' => $product->id, 'quantity' => 2, 'unit_price' => '80.00'],
+            ],
+            'amount_received' => '0',
+        ])->assertRedirect(route('sales.invoices.show', $invoice));
+
+        $invoice->refresh();
+        $this->assertSame(8000, $invoice->items()->first()->unit_price_paise);
+        $this->assertSame(16000, $invoice->grand_total_paise);
+        $this->assertSame(PaymentStatus::Unpaid, $invoice->payment_status);
+        $this->assertSame(8, $product->fresh()->stock_on_hand);
+    }
+
+    public function test_partial_invoice_cannot_be_edited(): void
+    {
+        $invoice = SalesInvoice::factory()->posted()->create([
+            'amount_received_paise' => 1000,
+            'payment_status' => PaymentStatus::Partial,
+        ]);
 
         $this->get(route('sales.invoices.edit', $invoice))
             ->assertRedirect(route('sales.invoices.show', $invoice));
@@ -213,6 +335,12 @@ class SalesInvoiceManagementTest extends TestCase
 
     public function test_print_layout_renders_an_a4_invoice(): void
     {
+        $this->company->update([
+            'name' => 'Nilgiri Traders',
+            'address' => '12 Market Road, Coimbatore',
+            'gstin' => '33AAAAA0000A1Z5',
+        ]);
+
         $invoice = SalesInvoice::factory()->posted()->create([
             'invoice_number' => 'INV-2026-0401',
         ]);
@@ -222,7 +350,20 @@ class SalesInvoiceManagementTest extends TestCase
             ->assertOk()
             ->assertSee('INV-2026-0401')
             ->assertSee('Print A4')
-            ->assertSee('size: A4', false);
+            ->assertSee('size: A4', false)
+            ->assertSee('Nilgiri Traders')
+            ->assertSee('12 Market Road, Coimbatore')
+            ->assertSee('GSTIN: 33AAAAA0000A1Z5');
+
+        $invoice->load(['customer', 'items', 'company']);
+        $html = view('pdf.sales-invoice', [
+            'invoice' => $invoice,
+            'company' => $invoice->company,
+        ])->render();
+
+        $this->assertStringContainsString('Nilgiri Traders', $html);
+        $this->assertStringContainsString('12 Market Road, Coimbatore', $html);
+        $this->assertStringContainsString('GSTIN: 33AAAAA0000A1Z5', $html);
     }
 
     public function test_invoice_list_escapes_html_in_the_customer_name(): void
@@ -232,12 +373,130 @@ class SalesInvoiceManagementTest extends TestCase
         ]);
         SalesInvoice::factory()->for($customer)->create([
             'invoice_number' => 'INV-2026-0501',
+            'invoice_date' => '2026-12-10',
         ]);
+
+        $this->travelTo('2026-12-23 10:00:00');
 
         $response = $this->get(route('sales.invoices.index'));
 
         $response->assertOk();
         $response->assertSee('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;', false);
         $response->assertDontSee('<script>alert("xss")</script>', false);
+    }
+
+    public function test_invoice_list_shows_draft_actions_in_the_action_menu(): void
+    {
+        $invoice = SalesInvoice::factory()->create([
+            'invoice_number' => 'INV-2026-0601',
+            'invoice_date' => '2026-12-10',
+            'status' => DocumentStatus::Draft,
+        ]);
+
+        $this->travelTo('2026-12-23 10:00:00');
+
+        $this->get(route('sales.invoices.index'))
+            ->assertOk()
+            ->assertSee('data-action-menu', false)
+            ->assertSee('Actions for INV-2026-0601')
+            ->assertSee(route('sales.invoices.show', $invoice), false)
+            ->assertSee(route('sales.invoices.edit', $invoice), false)
+            ->assertSee(route('sales.invoices.print', $invoice), false)
+            ->assertSee('Delete')
+            ->assertSee(route('sales.invoices.cancel', $invoice), false)
+            ->assertDontSee('Download PDF')
+            ->assertDontSee('Create Credit Note');
+    }
+
+    public function test_invoice_list_shows_posted_actions_in_the_action_menu(): void
+    {
+        $invoice = SalesInvoice::factory()->posted()->create([
+            'invoice_number' => 'INV-2026-0602',
+            'invoice_date' => '2026-12-10',
+        ]);
+
+        $this->travelTo('2026-12-23 10:00:00');
+
+        $this->get(route('sales.invoices.index'))
+            ->assertOk()
+            ->assertSee(route('sales.invoices.show', $invoice), false)
+            ->assertSee(route('sales.invoices.print', $invoice), false)
+            ->assertSee(route('sales.invoices.pdf', $invoice), false)
+            ->assertSee('Download PDF')
+            ->assertSee('Create Credit Note')
+            ->assertSee(route('sales.credit-notes.create', ['sales_invoice_id' => $invoice->id]), false)
+            ->assertSee('>Cancel</span>', false)
+            ->assertSee(route('sales.invoices.cancel', $invoice), false)
+            ->assertSee('Edit')
+            ->assertSee('aria-disabled="true"', false)
+            ->assertDontSee(route('sales.invoices.edit', $invoice), false)
+            ->assertDontSee('Delete');
+    }
+
+    public function test_invoice_list_shows_edit_for_an_unpaid_posted_invoice(): void
+    {
+        $invoice = SalesInvoice::factory()->posted()->create([
+            'invoice_number' => 'INV-2026-0606',
+            'invoice_date' => '2026-12-10',
+            'amount_received_paise' => 0,
+            'payment_status' => PaymentStatus::Unpaid,
+        ]);
+
+        $this->travelTo('2026-12-23 10:00:00');
+
+        $this->get(route('sales.invoices.index'))
+            ->assertOk()
+            ->assertSee(route('sales.invoices.edit', $invoice), false)
+            ->assertSee('Edit');
+    }
+
+    public function test_invoice_list_shows_cancelled_actions_in_the_action_menu(): void
+    {
+        $invoice = SalesInvoice::factory()->cancelled()->create([
+            'invoice_number' => 'INV-2026-0603',
+            'invoice_date' => '2026-12-10',
+        ]);
+
+        $this->travelTo('2026-12-23 10:00:00');
+
+        $this->get(route('sales.invoices.index'))
+            ->assertOk()
+            ->assertSee(route('sales.invoices.show', $invoice), false)
+            ->assertSee(route('sales.invoices.print', $invoice), false)
+            ->assertDontSee(route('sales.invoices.edit', $invoice), false)
+            ->assertDontSee(route('sales.invoices.pdf', $invoice), false)
+            ->assertDontSee('Download PDF')
+            ->assertDontSee('Create Credit Note')
+            ->assertDontSee('Delete')
+            ->assertDontSee(route('sales.invoices.cancel', $invoice), false);
+    }
+
+    public function test_cashier_invoice_list_hides_restricted_actions(): void
+    {
+        $this->actingAsRole(CompanyRole::Cashier);
+
+        $draft = SalesInvoice::factory()->create([
+            'invoice_number' => 'INV-2026-0604',
+            'invoice_date' => '2026-12-10',
+            'status' => DocumentStatus::Draft,
+        ]);
+        $posted = SalesInvoice::factory()->posted()->create([
+            'invoice_number' => 'INV-2026-0605',
+            'invoice_date' => '2026-12-10',
+        ]);
+
+        $this->travelTo('2026-12-23 10:00:00');
+
+        $this->get(route('sales.invoices.index'))
+            ->assertOk()
+            ->assertSee(route('sales.invoices.show', $draft), false)
+            ->assertSee(route('sales.invoices.print', $draft), false)
+            ->assertSee(route('sales.invoices.show', $posted), false)
+            ->assertSee(route('sales.invoices.pdf', $posted), false)
+            ->assertDontSee(route('sales.invoices.edit', $draft), false)
+            ->assertDontSee('Delete')
+            ->assertDontSee('Create Credit Note')
+            ->assertDontSee(route('sales.invoices.cancel', $draft), false)
+            ->assertDontSee(route('sales.invoices.cancel', $posted), false);
     }
 }

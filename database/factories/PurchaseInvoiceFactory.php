@@ -6,6 +6,7 @@ use App\Enums\DocumentStatus;
 use App\Enums\PaymentStatus;
 use App\Models\PurchaseInvoice;
 use App\Models\Vendor;
+use App\Services\CurrentCompany;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -26,6 +27,7 @@ class PurchaseInvoiceFactory extends Factory
         $grandTotal = (int) (round($unrounded / 100) * 100);
 
         return [
+            'company_id' => fn (): ?int => app(CurrentCompany::class)->id(),
             'invoice_number' => 'PINV-'.now()->year.'-'.fake()->unique()->numerify('####'),
             'vendor_id' => Vendor::factory(),
             'vendor_bill_number' => fake()->unique()->bothify('VB-#####'),
@@ -37,7 +39,6 @@ class PurchaseInvoiceFactory extends Factory
             'grand_total_paise' => $grandTotal,
             'payment_status' => PaymentStatus::Unpaid,
             'notes' => fake()->optional()->sentence(),
-            'created_by' => null,
             'posted_at' => null,
             'cancelled_at' => null,
             'cancel_reason' => null,

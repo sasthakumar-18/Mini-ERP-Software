@@ -10,8 +10,14 @@
             @if ($invoice->status === \App\Enums\DocumentStatus::Posted)
                 <x-button href="{{ route('purchases.debit-notes.create', ['purchase_invoice_id' => $invoice->id]) }}" variant="secondary">Debit note</x-button>
             @endif
+            @if ($invoice->status !== \App\Enums\DocumentStatus::Cancelled)
+                @if ($invoice->canBeEdited())
+                    <x-button href="{{ route('purchases.invoices.edit', $invoice) }}" variant="secondary">Edit</x-button>
+                @else
+                    <x-button type="button" variant="secondary" disabled title="{{ $invoice->editBlockedReason() }}">Edit</x-button>
+                @endif
+            @endif
             @if ($invoice->status === \App\Enums\DocumentStatus::Draft)
-                <x-button href="{{ route('purchases.invoices.edit', $invoice) }}" variant="secondary">Edit</x-button>
                 <form method="POST" action="{{ route('purchases.invoices.post', $invoice) }}" data-ajax-form>
                     @csrf
                     <x-button type="submit">Post invoice</x-button>
@@ -45,6 +51,7 @@
                 <dt class="text-xs font-medium uppercase tracking-wide text-slate-500">Vendor bill</dt>
                 <dd class="mt-1 text-sm text-slate-900">{{ $invoice->vendor_bill_number ?: '—' }}</dd>
             </div>
+            <x-audit-fields :record="$invoice" />
         </dl>
 
         @if ($invoice->notes)

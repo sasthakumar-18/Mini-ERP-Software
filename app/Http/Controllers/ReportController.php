@@ -17,6 +17,8 @@ class ReportController extends Controller
 {
     public function index(): View
     {
+        $this->authorize('viewReports');
+
         return view('reports.index');
     }
 

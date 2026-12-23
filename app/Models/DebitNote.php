@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Enums\DocumentStatus;
+use App\Models\Concerns\Auditable;
+use App\Models\Concerns\BelongsToCompany;
 use Database\Factories\DebitNoteFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -22,7 +24,6 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'tax_paise',
     'round_off_paise',
     'total_paise',
-    'created_by',
     'posted_at',
     'cancelled_at',
     'cancel_reason',
@@ -30,7 +31,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class DebitNote extends Model
 {
     /** @use HasFactory<DebitNoteFactory> */
-    use HasFactory, SoftDeletes;
+    use Auditable, BelongsToCompany, HasFactory, SoftDeletes;
 
     /**
      * @return array<string, string>
@@ -62,10 +63,5 @@ class DebitNote extends Model
     public function items(): HasMany
     {
         return $this->hasMany(DebitNoteItem::class);
-    }
-
-    public function creator(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'created_by');
     }
 }

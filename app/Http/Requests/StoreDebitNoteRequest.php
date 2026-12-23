@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Enums\DocumentStatus;
+use App\Models\DebitNote;
 use App\Models\PurchaseInvoice;
 use App\Services\DebitNoteService;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -14,7 +15,7 @@ class StoreDebitNoteRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        return $this->user()?->can('create', DebitNote::class) ?? false;
     }
 
     /**

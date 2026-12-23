@@ -5,6 +5,7 @@ namespace Database\Factories;
 use App\Enums\DocumentStatus;
 use App\Models\CreditNote;
 use App\Models\SalesInvoice;
+use App\Services\CurrentCompany;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -25,6 +26,7 @@ class CreditNoteFactory extends Factory
         $total = (int) (round($unrounded / 100) * 100);
 
         return [
+            'company_id' => fn (): ?int => app(CurrentCompany::class)->id(),
             'note_number' => 'CN-'.now()->year.'-'.fake()->unique()->numerify('####'),
             'sales_invoice_id' => SalesInvoice::factory(),
             'customer_id' => fn (array $attributes) => SalesInvoice::query()->find($attributes['sales_invoice_id'])?->customer_id,
@@ -35,7 +37,6 @@ class CreditNoteFactory extends Factory
             'tax_paise' => $tax,
             'round_off_paise' => $total - $unrounded,
             'total_paise' => $total,
-            'created_by' => null,
             'posted_at' => null,
             'cancelled_at' => null,
             'cancel_reason' => null,

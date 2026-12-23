@@ -15,7 +15,8 @@ class VendorController extends Controller
 {
     public function index(IndexVendorRequest $request): View
     {
-        $search = $request->validated('q') ?? '';
+        $filters = $request->listFilters();
+        $search = $filters['q'];
 
         $vendors = Vendor::query()
             ->when($search !== '', function ($query) use ($search): void {
@@ -26,19 +27,28 @@ class VendorController extends Controller
                         ->orWhere('gstin', 'like', '%'.$search.'%');
                 });
             })
-            ->orderBy('name')
+            ->when($filters['has_gstin'] === 'yes', fn ($query) => $query->whereNotNull('gstin')->where('gstin', '!=', ''))
+            ->when($filters['has_gstin'] === 'no', function ($query): void {
+                $query->where(function ($query): void {
+                    $query->whereNull('gstin')->orWhere('gstin', '');
+                });
+            })
+            ->orderBy($filters['sort'], $filters['direction'])
             ->orderBy('id')
-            ->paginate(15)
+            ->paginate($filters['per_page'])
             ->withQueryString();
 
-        return view('vendors.index', [
+        return $this->listView($request, 'vendors.index', 'vendors.partials.results', [
             'vendors' => $vendors,
-            'search' => $search,
+            'filters' => $filters,
+            'activeFilterCount' => $filters['has_gstin'] ? 1 : 0,
         ]);
     }
 
     public function create(): View
     {
+        $this->authorize('create', Vendor::class);
+
         return view('vendors.create');
     }
 
@@ -61,6 +71,10 @@ class VendorController extends Controller
 
     public function show(Vendor $vendor): View
     {
+        $this->authorize('view', $vendor);
+
+        $vendor->load(['creator', 'updater']);
+
         $invoices = $vendor->purchaseInvoices()
             ->latest('invoice_date')
             ->orderByDesc('id')
@@ -75,6 +89,8 @@ class VendorController extends Controller
 
     public function edit(Vendor $vendor): View
     {
+        $this->authorize('update', $vendor);
+
         return view('vendors.edit', [
             'vendor' => $vendor,
         ]);
@@ -99,6 +115,8 @@ class VendorController extends Controller
 
     public function destroy(Request $request, Vendor $vendor): RedirectResponse|JsonResponse
     {
+        $this->authorize('delete', $vendor);
+
         $vendor->delete();
 
         return $this->savedResponse(

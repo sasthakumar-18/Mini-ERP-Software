@@ -44,6 +44,19 @@ class CustomerCrudTest extends TestCase
         ]);
     }
 
+    public function test_duplicate_customer_email_is_rejected_in_the_same_company(): void
+    {
+        Customer::factory()->create(['email' => 'asha@example.com']);
+
+        $this->postJson(route('customers.store'), [
+            'name' => 'Duplicate Customer',
+            'email' => 'asha@example.com',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors([
+                'email' => 'The email has already been taken.',
+            ]);
+    }
+
     public function test_store_returns_422_when_the_customer_email_is_missing(): void
     {
         $this->postJson(route('customers.store'), [
@@ -84,7 +97,10 @@ class CustomerCrudTest extends TestCase
         $response->assertOk()
             ->assertSee('Order history')
             ->assertSee('INV-2026-0001')
-            ->assertSee('INV-2026-0002');
+            ->assertSee('INV-2026-0002')
+            ->assertSee('Created by')
+            ->assertSee('Updated by')
+            ->assertSee($this->user->name);
         $this->assertLessThan(
             strpos($response->getContent(), 'INV-2026-0001'),
             strpos($response->getContent(), 'INV-2026-0002'),

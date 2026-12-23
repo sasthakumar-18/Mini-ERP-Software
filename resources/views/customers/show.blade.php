@@ -5,14 +5,18 @@
 @section('content')
     <x-card :title="$customer->name">
         <x-slot:actions>
-            <x-button href="{{ route('customers.edit', $customer) }}" variant="secondary">Edit</x-button>
-            <x-button
-                type="button"
-                variant="danger"
-                data-modal-open="confirm-delete"
-                data-delete-url="{{ route('customers.destroy', $customer) }}"
-                data-delete-name="{{ $customer->name }}"
-            >Delete</x-button>
+            @can('update', $customer)
+                <x-button href="{{ route('customers.edit', $customer) }}" variant="secondary">Edit</x-button>
+            @endcan
+            @can('delete', $customer)
+                <x-button
+                    type="button"
+                    variant="danger"
+                    data-modal-open="confirm-delete"
+                    data-delete-url="{{ route('customers.destroy', $customer) }}"
+                    data-delete-name="{{ $customer->name }}"
+                >Delete</x-button>
+            @endcan
         </x-slot:actions>
 
         <dl class="grid gap-4 sm:grid-cols-2">
@@ -28,6 +32,7 @@
                 <dt class="text-xs font-medium uppercase tracking-wide text-slate-500">Address</dt>
                 <dd class="mt-1 text-sm text-slate-900">{{ $customer->address ?: '—' }}</dd>
             </div>
+            <x-audit-fields :record="$customer" />
         </dl>
     </x-card>
 

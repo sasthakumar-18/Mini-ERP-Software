@@ -56,7 +56,11 @@ class DashboardService
     public function recentInvoices(int $limit = 8): Collection
     {
         return SalesInvoice::query()
-            ->with(['customer' => fn ($query) => $query->withTrashed()])
+            ->with([
+                'customer' => fn ($query) => $query->withTrashed(),
+                'creator',
+                'updater',
+            ])
             ->orderByDesc('invoice_date')
             ->orderByDesc('id')
             ->limit($limit)

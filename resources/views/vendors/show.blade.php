@@ -32,6 +32,7 @@
                 <dt class="text-xs font-medium uppercase tracking-wide text-slate-500">Address</dt>
                 <dd class="mt-1 text-sm text-slate-900">{{ $vendor->address ?: '—' }}</dd>
             </div>
+            <x-audit-fields :record="$vendor" />
         </dl>
     </x-card>
 

@@ -5,6 +5,7 @@ namespace Database\Factories;
 use App\Enums\StockMovementType;
 use App\Models\Product;
 use App\Models\StockMovement;
+use App\Services\CurrentCompany;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -22,6 +23,7 @@ class StockMovementFactory extends Factory
         $quantityChange = fake()->numberBetween(1, 20);
 
         return [
+            'company_id' => fn (): ?int => app(CurrentCompany::class)->id(),
             'product_id' => Product::factory(),
             'type' => StockMovementType::Purchase,
             'quantity_change' => $quantityChange,
@@ -29,7 +31,6 @@ class StockMovementFactory extends Factory
             'reference_type' => null,
             'reference_id' => null,
             'reason' => fake()->optional()->sentence(3),
-            'created_by' => null,
             'created_at' => now(),
         ];
     }

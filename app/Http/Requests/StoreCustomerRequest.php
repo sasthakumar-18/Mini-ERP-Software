@@ -2,7 +2,10 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Customer;
+use App\Services\CurrentCompany;
 use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -10,7 +13,7 @@ class StoreCustomerRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        return $this->user()?->can('create', Customer::class) ?? false;
     }
 
     /**
@@ -20,7 +23,9 @@ class StoreCustomerRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:150'],
-            'email' => ['required', 'email', 'max:255', Rule::unique('customers', 'email')],
+            'email' => ['required', 'email', 'max:255', Rule::unique('customers', 'email')->where(
+                fn (Builder $query) => $query->where('company_id', app(CurrentCompany::class)->requireId())
+            )],
             'phone' => ['nullable', 'string', 'max:20'],
             'address' => ['nullable', 'string'],
         ];

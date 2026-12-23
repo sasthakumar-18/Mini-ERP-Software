@@ -28,7 +28,7 @@ class DebitNoteManagementTest extends TestCase
 
         $this->get(route('purchases.debit-notes.create'))
             ->assertOk()
-            ->assertSee('New debit note')
+            ->assertSee('New Debit Note')
             ->assertSee($invoice->invoice_number)
             ->assertSee('Select a posted purchase invoice to load returnable items.');
 
@@ -36,6 +36,8 @@ class DebitNoteManagementTest extends TestCase
             ->assertOk()
             ->assertSee('Assam Tea 500g')
             ->assertSee('Remaining')
+            ->assertSee('Order Summary')
+            ->assertSee('Close')
             ->assertSee('5');
     }
 
@@ -285,6 +287,12 @@ class DebitNoteManagementTest extends TestCase
 
     public function test_print_layout_renders_an_a4_debit_note(): void
     {
+        $this->company->update([
+            'name' => 'Nilgiri Traders',
+            'address' => '12 Market Road, Coimbatore',
+            'gstin' => '33AAAAA0000A1Z5',
+        ]);
+
         $note = DebitNote::factory()->posted()->create([
             'note_number' => 'DN-2026-0401',
         ]);
@@ -293,7 +301,20 @@ class DebitNoteManagementTest extends TestCase
             ->assertOk()
             ->assertSee('DN-2026-0401')
             ->assertSee('Print A4')
-            ->assertSee('size: A4', false);
+            ->assertSee('size: A4', false)
+            ->assertSee('Nilgiri Traders')
+            ->assertSee('12 Market Road, Coimbatore')
+            ->assertSee('GSTIN: 33AAAAA0000A1Z5');
+
+        $note->load(['vendor', 'purchaseInvoice', 'items', 'company']);
+        $html = view('pdf.debit-note', [
+            'note' => $note,
+            'company' => $note->company,
+        ])->render();
+
+        $this->assertStringContainsString('Nilgiri Traders', $html);
+        $this->assertStringContainsString('12 Market Road, Coimbatore', $html);
+        $this->assertStringContainsString('GSTIN: 33AAAAA0000A1Z5', $html);
     }
 
     public function test_debit_note_pdf_downloads_as_a_pdf_file(): void

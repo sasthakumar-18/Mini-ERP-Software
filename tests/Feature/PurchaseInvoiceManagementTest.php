@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\DocumentStatus;
+use App\Enums\PaymentStatus;
 use App\Enums\StockMovementType;
 use App\Jobs\SendOrderConfirmation;
 use App\Models\Product;
@@ -36,6 +37,45 @@ class PurchaseInvoiceManagementTest extends TestCase
             ->assertDontSee('DRAFT-2');
     }
 
+    public function test_edit_page_renders_the_add_page_layout_with_unit_cost_tax_and_totals(): void
+    {
+        $vendor = Vendor::factory()->create(['name' => 'Nilgiri Supplies']);
+        $product = Product::factory()->create([
+            'name' => 'Assam Tea 500g',
+            'tax_percent' => 18,
+            'stock_on_hand' => 12,
+        ]);
+        $invoice = PurchaseInvoice::factory()->for($vendor)->create([
+            'invoice_number' => 'PUR-2026-0001',
+            'status' => DocumentStatus::Draft,
+            'vendor_bill_number' => 'VB-EDIT-PAGE',
+        ]);
+        PurchaseInvoiceItem::factory()->for($invoice)->for($product)->create([
+            'product_name' => 'Assam Tea 500g',
+            'quantity' => 2,
+            'unit_cost_paise' => 5000,
+            'tax_percent' => 18,
+            'line_subtotal_paise' => 10000,
+            'line_tax_paise' => 1800,
+            'line_total_paise' => 11800,
+        ]);
+
+        $this->get(route('purchases.invoices.edit', $invoice))
+            ->assertOk()
+            ->assertSee('Edit PUR-2026-0001')
+            ->assertSee('Add Line Item')
+            ->assertSee('Unit cost')
+            ->assertSee('Tax')
+            ->assertSee('Amount')
+            ->assertSee('Total QTY')
+            ->assertSee('Order Summary')
+            ->assertSee('Update invoice')
+            ->assertSee('Close')
+            ->assertSee('Assam Tea 500g')
+            ->assertSee('Nilgiri Supplies')
+            ->assertSee(route('purchases.invoices.update', $invoice), false);
+    }
+
     public function test_create_page_renders_dynamic_product_rows_and_unit_cost(): void
     {
         Vendor::factory()->create(['name' => 'Nilgiri Supplies']);
@@ -43,9 +83,12 @@ class PurchaseInvoiceManagementTest extends TestCase
 
         $this->get(route('purchases.invoices.create'))
             ->assertOk()
-            ->assertSee('New purchase invoice')
-            ->assertSee('Add item')
+            ->assertSee('New Purchase Invoice')
+            ->assertSee('Add Line Item')
             ->assertSee('Unit cost')
+            ->assertSee('Order Summary')
+            ->assertSee('Close')
+            ->assertSee(route('purchases.invoices.index'), false)
             ->assertSee('Nilgiri Supplies')
             ->assertSee('Assam Tea 500g');
     }
@@ -180,9 +223,71 @@ class PurchaseInvoiceManagementTest extends TestCase
         $this->assertSame(0, StockMovement::query()->count());
     }
 
-    public function test_posted_invoice_cannot_be_edited(): void
+    public function test_paid_posted_invoice_cannot_be_edited(): void
     {
-        $invoice = PurchaseInvoice::factory()->posted()->create();
+        $invoice = PurchaseInvoice::factory()->posted()->create([
+            'payment_status' => PaymentStatus::Paid,
+        ]);
+
+        $this->get(route('purchases.invoices.edit', $invoice))
+            ->assertRedirect(route('purchases.invoices.show', $invoice));
+
+        $this->put(route('purchases.invoices.update', $invoice), [
+            'vendor_id' => $invoice->vendor_id,
+            'invoice_date' => '2026-12-22',
+            'items' => [
+                ['product_id' => Product::factory()->create()->id, 'quantity' => 1, 'unit_cost' => '10.00'],
+            ],
+        ])->assertForbidden();
+    }
+
+    public function test_unpaid_posted_invoice_can_be_edited_and_adjusts_stock(): void
+    {
+        $vendor = Vendor::factory()->create();
+        $product = Product::factory()->create([
+            'tax_percent' => 0,
+            'stock_on_hand' => 10,
+        ]);
+        $invoice = PurchaseInvoice::factory()->for($vendor)->create([
+            'status' => DocumentStatus::Draft,
+            'vendor_bill_number' => 'VB-EDIT-1',
+        ]);
+        PurchaseInvoiceItem::factory()->for($invoice)->for($product)->create([
+            'quantity' => 4,
+            'unit_cost_paise' => 5000,
+            'tax_percent' => 0,
+            'line_subtotal_paise' => 20000,
+            'line_tax_paise' => 0,
+            'line_total_paise' => 20000,
+        ]);
+
+        $this->post(route('purchases.invoices.post', $invoice))->assertRedirect();
+        $this->assertSame(14, $product->fresh()->stock_on_hand);
+
+        $this->get(route('purchases.invoices.edit', $invoice))->assertOk();
+
+        $this->put(route('purchases.invoices.update', $invoice), [
+            'vendor_id' => $vendor->id,
+            'vendor_bill_number' => 'VB-EDIT-1',
+            'invoice_date' => '2026-12-22',
+            'notes' => 'Corrected posted purchase',
+            'items' => [
+                ['product_id' => $product->id, 'quantity' => 6, 'unit_cost' => '50.00'],
+            ],
+        ])->assertRedirect(route('purchases.invoices.show', $invoice));
+
+        $invoice->refresh();
+        $this->assertSame(DocumentStatus::Posted, $invoice->status);
+        $this->assertSame(PaymentStatus::Unpaid, $invoice->payment_status);
+        $this->assertSame(6, $invoice->items()->first()->quantity);
+        $this->assertSame(16, $product->fresh()->stock_on_hand);
+    }
+
+    public function test_partial_purchase_invoice_cannot_be_edited(): void
+    {
+        $invoice = PurchaseInvoice::factory()->posted()->create([
+            'payment_status' => PaymentStatus::Partial,
+        ]);
 
         $this->get(route('purchases.invoices.edit', $invoice))
             ->assertRedirect(route('purchases.invoices.show', $invoice));
@@ -327,6 +432,12 @@ class PurchaseInvoiceManagementTest extends TestCase
 
     public function test_print_layout_renders_an_a4_invoice(): void
     {
+        $this->company->update([
+            'name' => 'Nilgiri Traders',
+            'address' => '12 Market Road, Coimbatore',
+            'gstin' => '33AAAAA0000A1Z5',
+        ]);
+
         $invoice = PurchaseInvoice::factory()->posted()->create([
             'invoice_number' => 'PUR-2026-0401',
         ]);
@@ -336,7 +447,53 @@ class PurchaseInvoiceManagementTest extends TestCase
             ->assertOk()
             ->assertSee('PUR-2026-0401')
             ->assertSee('Print A4')
-            ->assertSee('size: A4', false);
+            ->assertSee('size: A4', false)
+            ->assertSee('Nilgiri Traders')
+            ->assertSee('12 Market Road, Coimbatore')
+            ->assertSee('GSTIN: 33AAAAA0000A1Z5');
+
+        $invoice->load(['vendor', 'items', 'company']);
+        $html = view('pdf.purchase-invoice', [
+            'invoice' => $invoice,
+            'company' => $invoice->company,
+        ])->render();
+
+        $this->assertStringContainsString('Nilgiri Traders', $html);
+        $this->assertStringContainsString('12 Market Road, Coimbatore', $html);
+        $this->assertStringContainsString('GSTIN: 33AAAAA0000A1Z5', $html);
+    }
+
+    public function test_invoice_list_shows_edit_for_an_unpaid_posted_invoice(): void
+    {
+        $invoice = PurchaseInvoice::factory()->posted()->create([
+            'invoice_number' => 'PUR-2026-0601',
+            'invoice_date' => '2026-12-10',
+            'payment_status' => PaymentStatus::Unpaid,
+        ]);
+
+        $this->travelTo('2026-12-23 10:00:00');
+
+        $this->get(route('purchases.invoices.index'))
+            ->assertOk()
+            ->assertSee(route('purchases.invoices.edit', $invoice), false)
+            ->assertSee('Edit');
+    }
+
+    public function test_invoice_list_disables_edit_for_a_paid_invoice(): void
+    {
+        $invoice = PurchaseInvoice::factory()->posted()->create([
+            'invoice_number' => 'PUR-2026-0602',
+            'invoice_date' => '2026-12-10',
+            'payment_status' => PaymentStatus::Paid,
+        ]);
+
+        $this->travelTo('2026-12-23 10:00:00');
+
+        $this->get(route('purchases.invoices.index'))
+            ->assertOk()
+            ->assertSee('Edit')
+            ->assertSee('aria-disabled="true"', false)
+            ->assertDontSee(route('purchases.invoices.edit', $invoice), false);
     }
 
     public function test_invoice_pdf_downloads_as_a_pdf_file(): void

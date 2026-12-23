@@ -3,7 +3,9 @@
 namespace App\Jobs;
 
 use App\Mail\OrderConfirmationMail;
+use App\Models\Company;
 use App\Models\SalesInvoice;
+use App\Services\CurrentCompany;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
@@ -23,10 +25,33 @@ class SendOrderConfirmation implements ShouldQueue, ShouldQueueAfterCommit
      */
     public array $backoff = [10, 60, 180];
 
-    public function __construct(public SalesInvoice $invoice) {}
+    public int $companyId;
 
-    public function handle(): void
+    public ?int $userId;
+
+    public function __construct(public SalesInvoice $invoice)
     {
+        $this->companyId = (int) $invoice->company_id;
+        $this->userId = app(CurrentCompany::class)->userId();
+    }
+
+    public function handle(?CurrentCompany $currentCompany = null): void
+    {
+        $currentCompany ??= app(CurrentCompany::class);
+
+        $company = Company::query()->find($this->companyId);
+
+        if ($company === null) {
+            Log::warning('Order confirmation skipped because the company is missing.', [
+                'invoice_id' => $this->invoice->id,
+                'company_id' => $this->companyId,
+            ]);
+
+            return;
+        }
+
+        $currentCompany->set($company, $this->userId);
+
         $invoice = $this->invoice->fresh(['customer', 'items']);
 
         if ($invoice === null || $invoice->customer === null) {
@@ -39,6 +64,7 @@ class SendOrderConfirmation implements ShouldQueue, ShouldQueueAfterCommit
 
         $pdf = Pdf::loadView('pdf.sales-invoice', [
             'invoice' => $invoice,
+            'company' => $company,
         ])->output();
 
         Mail::to($invoice->customer->email)->send(

@@ -1,53 +1,17 @@
-function formatPaise(paise) {
-    const amount = Number.parseInt(paise, 10) || 0;
-    const sign = amount < 0 ? '-' : '';
-    const absolute = Math.abs(amount);
-    const rupees = Math.floor(absolute / 100);
-    const remainder = String(absolute % 100).padStart(2, '0');
-
-    return `${sign}₹${rupees.toLocaleString('en-IN')}.${remainder}`;
-}
-
-function rupeesToPaise(value) {
-    const cleaned = String(value ?? '').trim();
-
-    if (cleaned === '') {
-        return null;
-    }
-
-    if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) {
-        return undefined;
-    }
-
-    const [whole, fraction = ''] = cleaned.split('.');
-
-    return (Number.parseInt(whole, 10) * 100) + Number.parseInt(fraction.padEnd(2, '0'), 10);
-}
-
-function escapeHtml(value) {
-    return $('<div>').text(value ?? '').html();
-}
-
-function readRows($form) {
-    return $form.find('[data-row]').map(function () {
-        const productId = Number($(this).find('.js-product').val());
-        const quantity = Number($(this).find('.js-quantity').val());
-
-        return {
-            row: this,
-            productId,
-            quantity,
-        };
-    }).get();
-}
+import {
+    bindSearchResultsKeyboard,
+    escapeHtml,
+    formatPaise,
+    initLineItems,
+    rupeesToPaise,
+} from './line-items';
 
 function completeItems(rows) {
-    return rows
-        .filter((row) => row.productId > 0 && row.quantity >= 1)
-        .map((row) => ({
-            product_id: row.productId,
-            quantity: row.quantity,
-        }));
+    return rows.filter((row) => row.productId > 0 && row.quantity >= 1).map((row) => ({
+        product_id: row.productId,
+        quantity: row.quantity,
+        ...(Number.isInteger(row.unitPricePaise) ? { unit_price_paise: row.unitPricePaise } : {}),
+    }));
 }
 
 function renderDenominations(quote) {
@@ -86,7 +50,7 @@ function renderBill(invoice, pdfBaseUrl) {
     `).join('');
 
     $('#bill-number').text(invoice.invoice_number);
-    $('#bill-meta').text(`${invoice.invoice_date || ''} · ${invoice.status || ''}`);
+    $('#bill-meta').text(`${invoice.invoice_date || ''} · ${invoice.status || ''} · ${invoice.payment_status || ''}`);
     $('#bill-customer').html(`<strong>${escapeHtml(customer.name)}</strong><br>${escapeHtml(customer.email)}`);
     $('#bill-items').html(`
         <table class="min-w-full text-sm">
@@ -106,13 +70,16 @@ function renderBill(invoice, pdfBaseUrl) {
         <dt class="text-slate-500">Tax</dt><dd class="text-right">${formatPaise(invoice.tax_paise)}</dd>
         <dt class="text-slate-500">Round off</dt><dd class="text-right">${formatPaise(invoice.round_off_paise)}</dd>
         <dt class="font-semibold">Grand total</dt><dd class="text-right font-semibold">${formatPaise(invoice.grand_total_paise)}</dd>
+        <dt class="text-slate-500">Payment</dt><dd class="text-right">${escapeHtml(invoice.payment_status || '')}</dd>
         <dt class="text-slate-500">Amount received</dt><dd class="text-right">${formatPaise(invoice.amount_received_paise)}</dd>
         <dt class="text-slate-500">Balance returned</dt><dd class="text-right">${formatPaise(invoice.balance_returned_paise)}</dd>
     `);
-    $('#bill-change').text(renderDenominations({
-        balance_returned_paise: invoice.balance_returned_paise,
-        change_denominations: invoice.change_denominations,
-    }));
+    $('#bill-change').text(invoice.payment_status === 'unpaid'
+        ? 'This invoice is unpaid.'
+        : renderDenominations({
+            balance_returned_paise: invoice.balance_returned_paise,
+            change_denominations: invoice.change_denominations,
+        }));
     $('#download-pdf').attr('href', `${pdfBaseUrl}/${invoice.id}/pdf`);
     $('#sales-invoice-form').addClass('hidden');
     $('#invoice-bill').removeClass('hidden');
@@ -125,8 +92,7 @@ export function initSalesInvoice() {
         return;
     }
 
-    const $rows = $('#invoice-rows');
-    const template = document.querySelector('#invoice-row-template');
+    const canEditRate = String($form.data('can-edit-rate')) === '1';
     let previewRequest = null;
     let previewTimer = null;
     let autoFilledName = '';
@@ -134,50 +100,41 @@ export function initSalesInvoice() {
         ? window.crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
-    function addRow() {
-        const fragment = template.content.cloneNode(true);
-        $rows.append(fragment);
-        reindexRows();
-        syncProductOptions();
-    }
-
-    function syncProductOptions() {
-        const selected = $rows.find('.js-product').map(function () {
-            return $(this).val();
-        }).get().filter(Boolean);
-
-        $rows.find('.js-product').each(function () {
-            const current = $(this).val();
-
-            $(this).find('option').each(function () {
-                const value = $(this).attr('value');
-
-                if (!value) {
-                    return;
-                }
-
-                $(this).prop('disabled', selected.includes(value) && value !== current);
-            });
-        });
-    }
-
     function scheduleQuote() {
         window.clearTimeout(previewTimer);
         previewTimer = window.setTimeout(refreshQuote, 250);
     }
 
-    function reindexRows() {
-        $rows.find('[data-row]').each(function (index) {
-            $(this).find('.js-product').attr('name', `items[${index}][product_id]`);
-            $(this).find('.js-quantity').attr('name', `items[${index}][quantity]`);
-        });
+    const lineItems = initLineItems({
+        form: $form,
+        rateSource: 'price',
+        rateField: 'unit_price',
+        quantityLimit: 'stock',
+        quantityMin: 1,
+        canEditRate,
+        onChange: scheduleQuote,
+    });
+
+    if (!lineItems) {
+        return;
     }
 
-    function syncRowPrice($row) {
-        const $option = $row.find('.js-product option:selected');
-        const price = Number($option.data('price'));
+    const $rows = lineItems.$rows;
 
-        $row.find('.js-price').text(Number.isFinite(price) && price > 0 ? formatPaise(price) : '—');
+    function isPaid() {
+        return $form.find('input[name="payment_status"]:checked').val() === 'paid';
+    }
+
+    function syncPaymentFields() {
+        const paid = isPaid();
+
+        $('#paid-fields').toggleClass('hidden', !paid);
+        $('.js-paid-only').toggleClass('hidden', !paid);
+
+        if (!paid) {
+            $('#balance').text('—');
+            $('#denominations').text('This invoice will be saved as unpaid.');
+        }
     }
 
     function applyQuote(quote) {
@@ -187,18 +144,29 @@ export function initSalesInvoice() {
             const productId = Number($(this).find('.js-product').val());
             const line = lines.find((item) => item.product_id === productId);
 
-            $(this).find('.js-line-total').text(line ? formatPaise(line.line_total_paise) : '—');
-            syncRowPrice($(this));
+            if (!line) {
+                lineItems.syncLiveLine($(this));
+
+                return;
+            }
+
+            $(this).find('.js-tax-percent').text(`${line.tax_percent}%`);
+            $(this).find('.js-tax-amount').text(formatPaise(line.line_tax_paise));
+            $(this).find('.js-line-total').text(formatPaise(line.line_total_paise));
+            lineItems.syncAvailableQty($(this));
         });
 
         $('#subtotal').text(formatPaise(quote.subtotal_paise));
         $('#tax').text(formatPaise(quote.tax_paise));
         $('#round-off').text(formatPaise(quote.round_off_paise));
         $('#grand-total').text(formatPaise(quote.grand_total_paise));
-        $('#balance').text(quote.balance_returned_paise === null || quote.balance_returned_paise === undefined
+        $('#balance').text(!isPaid() || quote.balance_returned_paise === null || quote.balance_returned_paise === undefined
             ? '—'
             : formatPaise(quote.balance_returned_paise));
-        $('#denominations').text(renderDenominations(quote));
+        $('#denominations').text(isPaid()
+            ? renderDenominations(quote)
+            : 'This invoice will be saved as unpaid.');
+        lineItems.updateTotalQty();
     }
 
     function clearTotals() {
@@ -212,11 +180,13 @@ export function initSalesInvoice() {
             change_denominations: { notes: [], remaining_paise: 0 },
         });
         $('#denominations').text('Enter an amount received to see the change breakdown.');
+        lineItems.updateTotalQty();
     }
 
     function refreshQuote() {
-        const items = completeItems(readRows($form));
-        const amountReceived = rupeesToPaise($('#amount_received').val());
+        const rows = lineItems.readRows();
+        const items = completeItems(rows);
+        const amountReceived = isPaid() ? rupeesToPaise($('#amount_received').val()) : null;
 
         if (items.length === 0) {
             clearTotals();
@@ -224,7 +194,11 @@ export function initSalesInvoice() {
             return;
         }
 
-        if (amountReceived === undefined) {
+        if (lineItems.completeRows(rows).some((row) => row.unitPricePaise === undefined)) {
+            return;
+        }
+
+        if (isPaid() && amountReceived === undefined) {
             $('#denominations').text('Enter the amount received in rupees, with up to two decimal places.');
 
             return;
@@ -251,15 +225,217 @@ export function initSalesInvoice() {
             }
 
             if (xhr.status === 422 && xhr.responseJSON?.errors) {
-                window.showValidationErrors(xhr.responseJSON.errors, $form);
+                showInvoiceValidationErrors(xhr.responseJSON);
             }
         });
     }
 
+    function invoiceStatus(invoice) {
+        return typeof invoice.status === 'object' ? invoice.status?.value : invoice.status;
+    }
+
+    function invoiceOutstandingPaise(invoice) {
+        if (invoiceStatus(invoice) !== 'posted') {
+            return 0;
+        }
+
+        const paid = (invoice.payments || []).reduce((sum, payment) => sum + (Number(payment.amount_paise) || 0), 0);
+
+        return Math.max(0, (Number(invoice.grand_total_paise) || 0) - paid);
+    }
+
+    function setOutstanding(amountPaise, message) {
+        $('#ledger-outstanding').text(formatPaise(amountPaise));
+        $('#ledger-outstanding-status').text(message);
+    }
+
+    function loadOutstanding(email) {
+        if (!email) {
+            setOutstanding(0, 'Select a customer to load the outstanding balance.');
+
+            return;
+        }
+
+        setOutstanding(0, 'Loading outstanding…');
+
+        const ordersUrl = `${$form.data('orders-url')}/${encodeURIComponent(email)}/orders`;
+        let page = 1;
+        let outstanding = 0;
+
+        function loadPage() {
+            $.get(ordersUrl, { page })
+                .done((response) => {
+                    (response.data || []).forEach((invoice) => {
+                        outstanding += invoiceOutstandingPaise(invoice);
+                    });
+
+                    const lastPage = Number(response.meta?.last_page || 1);
+
+                    if (page < lastPage) {
+                        page += 1;
+                        loadPage();
+
+                        return;
+                    }
+
+                    setOutstanding(
+                        outstanding,
+                        outstanding > 0
+                            ? 'Posted invoices still unpaid or partially paid.'
+                            : 'No outstanding balance for this customer.',
+                    );
+                })
+                .fail((xhr) => {
+                    if (xhr.status === 404) {
+                        setOutstanding(0, 'No customer ledger found for this email.');
+
+                        return;
+                    }
+
+                    setOutstanding(0, 'Outstanding balance could not be loaded.');
+                });
+        }
+
+        loadPage();
+    }
+
+    function customers() {
+        const raw = document.getElementById('invoice-customers')?.textContent || '[]';
+
+        try {
+            return JSON.parse(raw);
+        } catch {
+            return [];
+        }
+    }
+
+    function renderCustomerResults(query) {
+        const needle = query.trim().toLowerCase();
+        const matches = customers().filter((customer) => {
+            if (needle === '') {
+                return true;
+            }
+
+            return String(customer.name || '').toLowerCase().includes(needle)
+                || String(customer.email || '').toLowerCase().includes(needle);
+        }).slice(0, 8);
+        const $results = $('#customer-search-results');
+
+        if (matches.length === 0) {
+            $results.html('<li class="px-3 py-2 text-sm text-slate-500">No matching customers.</li>').removeClass('hidden');
+
+            return;
+        }
+
+        $results.html(matches.map((customer) => `
+            <li>
+                <button
+                    type="button"
+                    class="flex w-full flex-col px-3 py-2 text-left text-sm outline-none hover:bg-slate-50 focus:bg-slate-50"
+                    data-customer-email="${escapeHtml(customer.email)}"
+                    data-customer-name="${escapeHtml(customer.name)}"
+                >
+                    <span class="font-medium text-slate-900">${escapeHtml(customer.name)}</span>
+                    <span class="text-xs text-slate-500">${escapeHtml(customer.email)}</span>
+                </button>
+            </li>
+        `).join('')).removeClass('hidden');
+    }
+
+    function selectCustomer(email, name) {
+        autoFilledName = name;
+        $('#customer_search').val(name);
+        $('#customer_email').val(email);
+        $('#customer_name').val(name);
+        $('#customer-search-results').addClass('hidden').empty();
+        $('#customer-lookup-status').text('Existing customer found. The name was filled in.');
+        loadOutstanding(email);
+    }
+
+    function showInvoiceValidationErrors(payload) {
+        const errors = { ...(payload.errors || {}) };
+        const rowErrors = {};
+        const otherErrors = {};
+
+        Object.entries(errors).forEach(([field, messages]) => {
+            if (field === 'items' && payload.product_id) {
+                return;
+            }
+
+            if (field === 'items' || field.startsWith('items.')) {
+                rowErrors[field] = messages;
+
+                return;
+            }
+
+            otherErrors[field] = messages;
+        });
+
+        window.clearValidationErrors($form);
+
+        if (Object.keys(otherErrors).length) {
+            window.showValidationErrors(otherErrors, $form);
+        }
+
+        const submittedRows = lineItems.completeRows(lineItems.readRows());
+
+        Object.entries(rowErrors).forEach(([field, messages]) => {
+            const message = Array.isArray(messages) ? messages[0] : messages;
+            const match = field.match(/^items\.(\d+)\.(.+)$/);
+            const $error = $('<p>', {
+                class: 'text-sm text-red-600',
+                'data-error-for': field,
+                text: message,
+            });
+
+            if (!match) {
+                $form.find('[data-items-error]').append($error);
+
+                return;
+            }
+
+            const submitted = submittedRows[Number(match[1])];
+            const $row = submitted ? $(submitted.row) : $();
+            const attribute = match[2];
+            const $field = attribute === 'product_id'
+                ? $row.find('.js-product-search')
+                : attribute === 'quantity'
+                    ? $row.find('.js-quantity')
+                    : $row.find('.js-rate');
+
+            if ($field.length) {
+                $field.addClass('border-red-500');
+                $field.closest('[data-field]').append($error);
+
+                return;
+            }
+
+            $form.find('[data-items-error]').append($error);
+        });
+
+        if (payload.product_id && payload.message) {
+            const $row = $rows.find('[data-row]').filter(function () {
+                return Number($(this).find('.js-product').val()) === Number(payload.product_id);
+            }).first();
+
+            if ($row.length) {
+                $row.find('[data-product-picker]').append(
+                    $('<p>', {
+                        class: 'text-sm text-red-600',
+                        'data-error-for': 'stock',
+                        text: payload.message,
+                    }),
+                );
+            }
+        }
+    }
+
     function loadLowStock() {
+        const $list = $('#low-stock-list');
+        $list.html('<li>Loading low stock…</li>');
+
         $.get('/api/products/low-stock').done((response) => {
             const products = response.data || [];
-            const $list = $('#low-stock-list');
 
             if (products.length === 0) {
                 $list.html('<li>No products are at or below the low-stock threshold.</li>');
@@ -274,7 +450,7 @@ export function initSalesInvoice() {
                 </li>
             `).join(''));
         }).fail(() => {
-            $('#low-stock-list').html('<li class="text-red-600">Low stock could not be loaded.</li>');
+            $list.html('<li class="text-red-600">Low stock could not be loaded.</li>');
         });
     }
 
@@ -292,7 +468,9 @@ export function initSalesInvoice() {
             .done((response) => {
                 autoFilledName = response.data.name;
                 $('#customer_name').val(autoFilledName);
+                $('#customer_search').val(autoFilledName);
                 $status.text('Existing customer found. The name was filled in.');
+                loadOutstanding(email);
             })
             .fail((xhr) => {
                 if (xhr.status === 404) {
@@ -302,6 +480,8 @@ export function initSalesInvoice() {
 
                     autoFilledName = '';
                     $status.text('No customer with this email. The name you type will be saved with the bill.');
+                    loadOutstanding('');
+                    $('#ledger-outstanding-status').text('No customer ledger found for this email.');
 
                     return;
                 }
@@ -312,45 +492,63 @@ export function initSalesInvoice() {
             });
     });
 
-    $rows.on('click', '.js-remove', function () {
-        const $row = $(this).closest('[data-row]');
-
-        if ($rows.find('[data-row]').length === 1) {
-            $row.find('.js-product').val('');
-            $row.find('.js-quantity').val(1);
-            syncRowPrice($row);
-        } else {
-            $row.remove();
-        }
-
-        reindexRows();
-        syncProductOptions();
-        scheduleQuote();
+    $('#customer_search').on('focus click', function () {
+        renderCustomerResults('');
     });
 
-    $rows.on('change input', '.js-product, .js-quantity', function () {
-        syncRowPrice($(this).closest('[data-row]'));
-        syncProductOptions();
-        scheduleQuote();
+    $('#customer_search').on('input', function () {
+        renderCustomerResults($(this).val());
+    });
+
+    $('#customer-search-results').on('click', '[data-customer-email]', function () {
+        selectCustomer($(this).data('customer-email'), $(this).data('customer-name'));
+    });
+
+    bindSearchResultsKeyboard(
+        $('#customer_search'),
+        $('#customer-search-results'),
+        '[data-customer-email]',
+        () => renderCustomerResults($('#customer_search').val()),
+        ($choice) => selectCustomer($choice.data('customer-email'), $choice.data('customer-name')),
+    );
+
+    $(document).on('click', function (event) {
+        if ($(event.target).closest('[data-customer-picker]').length) {
+            return;
+        }
+
+        $('#customer-search-results').addClass('hidden');
     });
 
     $('#amount_received').on('input', scheduleQuote);
-    $('#add-product').on('click', function () {
-        addRow();
+    $form.on('change', 'input[name="payment_status"]', function () {
+        syncPaymentFields();
+        scheduleQuote();
     });
+    $('#show-low-stock').on('click', loadLowStock);
 
     $form.on('submit', function (event) {
         event.preventDefault();
 
         const $button = $('#generate-bill');
-        const amountReceived = rupeesToPaise($('#amount_received').val());
-        const items = completeItems(readRows($form));
+        const paid = isPaid();
+        const amountReceived = paid ? rupeesToPaise($('#amount_received').val()) : 0;
+        const rows = lineItems.readRows();
+        const items = completeItems(rows);
 
         window.clearValidationErrors($form);
 
-        if (amountReceived === undefined) {
+        if (paid && amountReceived === undefined) {
             window.showValidationErrors({
                 amount_received: ['Enter the amount received in rupees, with up to two decimal places.'],
+            }, $form);
+
+            return;
+        }
+
+        if (lineItems.completeRows(rows).some((row) => row.unitPricePaise === undefined || row.unitPricePaise === null)) {
+            window.showValidationErrors({
+                items: ['Enter each rate in rupees, with up to two decimal places.'],
             }, $form);
 
             return;
@@ -379,7 +577,13 @@ export function initSalesInvoice() {
                 customer_email: $('#customer_email').val().trim(),
                 customer_name: $('#customer_name').val().trim(),
                 items,
-                amount_received: amountReceived ?? 0,
+                payment_status: paid ? 'paid' : 'unpaid',
+                ...(paid ? {
+                    payment_method: $('#payment_mode').val(),
+                    amount_received: amountReceived ?? 0,
+                } : {
+                    amount_received: 0,
+                }),
             }),
         }).done((response) => {
             renderBill(response.data, $form.data('pdf-url'));
@@ -389,25 +593,7 @@ export function initSalesInvoice() {
             $('#submit-status').text('');
 
             if (xhr.status === 422 && xhr.responseJSON) {
-                const errors = { ...(xhr.responseJSON.errors || {}) };
-
-                if (xhr.responseJSON.product_id && !errors.items) {
-                    errors.items = [xhr.responseJSON.message];
-                }
-
-                window.showValidationErrors(errors, $form);
-
-                if (xhr.responseJSON.product_id) {
-                    $rows.find('.js-product').filter(function () {
-                        return Number($(this).val()) === Number(xhr.responseJSON.product_id);
-                    }).first().closest('[data-field]').append(
-                        $('<p>', {
-                            class: 'text-sm text-red-600',
-                            'data-error-for': 'stock',
-                            text: xhr.responseJSON.message,
-                        }),
-                    );
-                }
+                showInvoiceValidationErrors(xhr.responseJSON);
             }
         });
     });
@@ -416,7 +602,274 @@ export function initSalesInvoice() {
         window.print();
     });
 
-    addRow();
     clearTotals();
-    loadLowStock();
+    syncPaymentFields();
+    loadOutstanding('');
+}
+
+function readInvoiceCustomers() {
+    const raw = document.getElementById('invoice-customers')?.textContent || '[]';
+
+    try {
+        return JSON.parse(raw);
+    } catch {
+        return [];
+    }
+}
+
+function renderEditCustomerResults(query) {
+    const needle = String(query || '').trim().toLowerCase();
+    const matches = readInvoiceCustomers().filter((customer) => {
+        if (needle === '') {
+            return true;
+        }
+
+        return String(customer.name || '').toLowerCase().includes(needle)
+            || String(customer.email || '').toLowerCase().includes(needle);
+    }).slice(0, 8);
+    const $results = $('#customer-search-results');
+
+    if (matches.length === 0) {
+        $results.html('<li class="px-3 py-2 text-sm text-slate-500">No matching customers.</li>').removeClass('hidden');
+
+        return;
+    }
+
+    $results.html(matches.map((customer) => `
+        <li>
+            <button
+                type="button"
+                class="flex w-full flex-col px-3 py-2 text-left text-sm outline-none hover:bg-slate-50 focus:bg-slate-50"
+                data-customer-id="${escapeHtml(customer.id)}"
+                data-customer-email="${escapeHtml(customer.email)}"
+                data-customer-name="${escapeHtml(customer.name)}"
+            >
+                <span class="font-medium text-slate-900">${escapeHtml(customer.name)}</span>
+                <span class="text-xs text-slate-500">${escapeHtml(customer.email)}</span>
+            </button>
+        </li>
+    `).join('')).removeClass('hidden');
+}
+
+function invoiceStatusValue(invoice) {
+    return typeof invoice.status === 'object' ? invoice.status?.value : invoice.status;
+}
+
+function invoiceOutstandingPaise(invoice) {
+    if (invoiceStatusValue(invoice) !== 'posted') {
+        return 0;
+    }
+
+    const paid = (invoice.payments || []).reduce((sum, payment) => sum + (Number(payment.amount_paise) || 0), 0);
+
+    return Math.max(0, (Number(invoice.grand_total_paise) || 0) - paid);
+}
+
+function loadEditOutstanding($form, email) {
+    if (!email) {
+        $('#ledger-outstanding').text(formatPaise(0));
+        $('#ledger-outstanding-status').text('Select a customer to load the outstanding balance.');
+
+        return;
+    }
+
+    $('#ledger-outstanding').text(formatPaise(0));
+    $('#ledger-outstanding-status').text('Loading outstanding…');
+
+    const ordersUrl = `${$form.data('orders-url')}/${encodeURIComponent(email)}/orders`;
+    let page = 1;
+    let outstanding = 0;
+
+    function loadPage() {
+        $.get(ordersUrl, { page })
+            .done((response) => {
+                (response.data || []).forEach((invoice) => {
+                    outstanding += invoiceOutstandingPaise(invoice);
+                });
+
+                const lastPage = Number(response.meta?.last_page || 1);
+
+                if (page < lastPage) {
+                    page += 1;
+                    loadPage();
+
+                    return;
+                }
+
+                $('#ledger-outstanding').text(formatPaise(outstanding));
+                $('#ledger-outstanding-status').text(
+                    outstanding > 0
+                        ? 'Posted invoices still unpaid or partially paid.'
+                        : 'No outstanding balance for this customer.',
+                );
+            })
+            .fail((xhr) => {
+                $('#ledger-outstanding').text(formatPaise(0));
+                $('#ledger-outstanding-status').text(
+                    xhr.status === 404
+                        ? 'No customer ledger found for this email.'
+                        : 'Outstanding balance could not be loaded.',
+                );
+            });
+    }
+
+    loadPage();
+}
+
+function loadEditLowStock() {
+    const $list = $('#low-stock-list');
+    $list.html('<li>Loading low stock…</li>');
+
+    $.get('/api/products/low-stock').done((response) => {
+        const products = response.data || [];
+
+        if (products.length === 0) {
+            $list.html('<li>No products are at or below the low-stock threshold.</li>');
+
+            return;
+        }
+
+        $list.html(products.map((product) => `
+            <li class="flex items-center justify-between gap-3 rounded-md bg-amber-50 px-3 py-2 text-amber-900">
+                <span>${escapeHtml(product.name)}<span class="block text-xs text-amber-700">${escapeHtml(product.code)}</span></span>
+                <span class="font-semibold">${escapeHtml(product.stock_on_hand)}</span>
+            </li>
+        `).join(''));
+    }).fail(() => {
+        $list.html('<li class="text-red-600">Low stock could not be loaded.</li>');
+    });
+}
+
+function disableEmptyInvoiceRows($form, lineItems) {
+    lineItems.reindexRows();
+
+    $form.find('[data-row]').each(function () {
+        if (!$(this).find('.js-product').val()) {
+            $(this).find('.js-product, .js-quantity, .js-rate').prop('disabled', true);
+        }
+    });
+}
+
+export function initSalesInvoiceEdit() {
+    const $form = $('#sales-invoice-edit-form');
+
+    if ($form.length === 0) {
+        return;
+    }
+
+    const canEditRate = String($form.data('can-edit-rate')) === '1';
+    const lineItems = initLineItems({
+        form: $form,
+        rateSource: 'price',
+        rateField: 'unit_price',
+        quantityLimit: 'stock',
+        quantityMin: 1,
+        canEditRate,
+    });
+
+    if (!lineItems) {
+        return;
+    }
+
+    function selectCustomer(id, email, name) {
+        $('#customer_id').val(id);
+        $('#customer_search').val(name);
+        $('#customer_email').val(email);
+        $('#customer_name').val(name);
+        $('#customer-search-results').addClass('hidden').empty();
+        $('#customer-lookup-status').text('Existing customer selected.');
+        loadEditOutstanding($form, email);
+    }
+
+    $('#customer_search').on('focus click', function () {
+        renderEditCustomerResults('');
+    });
+
+    $('#customer_search').on('input', function () {
+        $('#customer_id').val('');
+        renderEditCustomerResults($(this).val());
+    });
+
+    $('#customer-search-results').on('click', '[data-customer-id]', function () {
+        selectCustomer($(this).data('customer-id'), $(this).data('customer-email'), $(this).data('customer-name'));
+    });
+
+    bindSearchResultsKeyboard(
+        $('#customer_search'),
+        $('#customer-search-results'),
+        '[data-customer-id]',
+        () => renderEditCustomerResults($('#customer_search').val()),
+        ($choice) => selectCustomer($choice.data('customer-id'), $choice.data('customer-email'), $choice.data('customer-name')),
+    );
+
+    $(document).on('click', function (event) {
+        if ($(event.target).closest('[data-customer-picker]').length) {
+            return;
+        }
+
+        $('#customer-search-results').addClass('hidden');
+    });
+
+    $('#show-low-stock').on('click', loadEditLowStock);
+    loadEditOutstanding($form, $('#customer_email').val());
+
+    $form.on('submit', function (event) {
+        event.preventDefault();
+
+        const $button = $('#update-sales-invoice');
+        const rows = lineItems.completeRows(lineItems.readRows());
+
+        window.clearValidationErrors($form);
+
+        if (!$('#customer_id').val()) {
+            window.showValidationErrors({
+                customer_id: ['Select a customer.'],
+            }, $form);
+
+            return;
+        }
+
+        if (rows.some((row) => row.unitPricePaise === undefined || row.unitPricePaise === null)) {
+            window.showValidationErrors({
+                items: ['Enter each rate in rupees, with up to two decimal places.'],
+            }, $form);
+
+            return;
+        }
+
+        if (rows.length === 0) {
+            window.showValidationErrors({
+                items: ['Add at least one product.'],
+            }, $form);
+
+            return;
+        }
+
+        disableEmptyInvoiceRows($form, lineItems);
+        $button.prop('disabled', true).addClass('opacity-60');
+        $('#submit-status').text('Updating invoice…');
+
+        $.ajax({
+            url: $form.attr('action'),
+            method: 'POST',
+            data: $form.serialize(),
+            skipGlobalValidation: true,
+        }).done((response) => {
+            window.location = response.redirect;
+        }).fail((xhr) => {
+            $form.find('[data-row] .js-product, [data-row] .js-quantity, [data-row] .js-rate').prop('disabled', false);
+            $button.prop('disabled', false).removeClass('opacity-60');
+            $('#submit-status').text('');
+
+            if (xhr.status === 422 && xhr.responseJSON?.errors) {
+                window.showValidationErrors(xhr.responseJSON.errors, $form);
+            } else if (xhr.status === 422 && xhr.responseJSON?.message) {
+                $form.prepend($('<p>', {
+                    class: 'text-sm text-red-600',
+                    'data-error-for': 'form',
+                    text: xhr.responseJSON.message,
+                }));
+            }
+        });
+    });
 }

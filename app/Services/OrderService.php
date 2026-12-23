@@ -20,10 +20,11 @@ class OrderService
         private InvoiceCalculator $calculator,
         private StockService $stock,
         private DocumentNumberService $numbers,
+        private InvoiceQuoteService $quotes,
     ) {}
 
     /**
-     * @param  array{customer_email: string, customer_name: string, items: list<array{product_id: int, quantity: int}>, amount_received: int}  $payload
+     * @param  array{customer_email: string, customer_name: string, items: list<array{product_id: int, quantity: int, unit_price_paise?: int|null}>, amount_received: int, payment_status?: string, payment_method?: string|null}  $payload
      * @return array{invoice: SalesInvoice, created: bool}
      */
     public function place(array $payload, ?string $idempotencyKey = null): array
@@ -79,7 +80,7 @@ class OrderService
     }
 
     /**
-     * @param  array{customer_email: string, customer_name: string, items: list<array{product_id: int, quantity: int}>, amount_received: int}  $payload
+     * @param  array{customer_email: string, customer_name: string, items: list<array{product_id: int, quantity: int, unit_price_paise?: int|null}>, amount_received: int, payment_status?: string, payment_method?: string|null}  $payload
      */
     private function createPostedSale(array $payload, ?string $idempotencyKey): SalesInvoice
     {
@@ -93,9 +94,10 @@ class OrderService
         $this->stock->assertAvailableForSale($stockLines);
 
         $totals = $this->calculator->calculate($lines);
-        $amountReceivedPaise = (int) $payload['amount_received'];
+        $isPaid = ($payload['payment_status'] ?? PaymentStatus::Paid->value) !== PaymentStatus::Unpaid->value;
+        $amountReceivedPaise = $isPaid ? (int) $payload['amount_received'] : 0;
 
-        if ($amountReceivedPaise < $totals['grand_total_paise']) {
+        if ($isPaid && $amountReceivedPaise < $totals['grand_total_paise']) {
             throw new AmountReceivedBelowTotalException($amountReceivedPaise, $totals['grand_total_paise']);
         }
 
@@ -109,19 +111,21 @@ class OrderService
             'round_off_paise' => $totals['round_off_paise'],
             'grand_total_paise' => $totals['grand_total_paise'],
             'amount_received_paise' => $amountReceivedPaise,
-            'balance_returned_paise' => $amountReceivedPaise - $totals['grand_total_paise'],
-            'payment_status' => PaymentStatus::Paid,
+            'balance_returned_paise' => $isPaid ? $amountReceivedPaise - $totals['grand_total_paise'] : 0,
+            'payment_status' => $isPaid ? PaymentStatus::Paid : PaymentStatus::Unpaid,
             'idempotency_key' => $idempotencyKey,
             'posted_at' => now(),
         ]);
 
         $invoice->items()->createMany($totals['lines']);
 
-        $invoice->payments()->create([
-            'amount_paise' => $totals['grand_total_paise'],
-            'method' => PaymentMethod::Cash,
-            'paid_at' => now(),
-        ]);
+        if ($isPaid) {
+            $invoice->payments()->create([
+                'amount_paise' => $totals['grand_total_paise'],
+                'method' => PaymentMethod::tryFrom((string) ($payload['payment_method'] ?? '')) ?? PaymentMethod::Cash,
+                'paid_at' => now(),
+            ]);
+        }
 
         $this->stock->sale($stockLines, $invoice);
 
@@ -154,7 +158,7 @@ class OrderService
     }
 
     /**
-     * @param  list<array{product_id: int, quantity: int}>  $items
+     * @param  list<array{product_id: int, quantity: int, unit_price_paise?: int|null}>  $items
      * @return list<array<string, mixed>>
      */
     private function snapshotLines(array $items): array
@@ -170,7 +174,7 @@ class OrderService
                 'product_code' => $product->code,
                 'product_name' => $product->name,
                 'quantity' => (int) $item['quantity'],
-                'unit_price_paise' => $product->unit_price_paise,
+                'unit_price_paise' => $this->quotes->unitPricePaise($product, $item),
                 'tax_percent' => $product->tax_percent,
             ];
         })->all();

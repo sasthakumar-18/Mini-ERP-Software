@@ -5,6 +5,7 @@ namespace Database\Factories;
 use App\Enums\PaymentMethod;
 use App\Models\Payment;
 use App\Models\SalesInvoice;
+use App\Services\CurrentCompany;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -20,13 +21,13 @@ class PaymentFactory extends Factory
     public function definition(): array
     {
         return [
+            'company_id' => fn (): ?int => app(CurrentCompany::class)->id(),
             'payable_type' => SalesInvoice::class,
             'payable_id' => SalesInvoice::factory(),
             'amount_paise' => fake()->numberBetween(1_000, 200_000),
             'method' => fake()->randomElement(PaymentMethod::cases()),
             'reference' => fake()->optional()->bothify('REF-######'),
             'paid_at' => now(),
-            'created_by' => null,
         ];
     }
 }

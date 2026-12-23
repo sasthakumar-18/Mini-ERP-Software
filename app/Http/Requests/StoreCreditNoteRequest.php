@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Enums\DocumentStatus;
+use App\Models\CreditNote;
 use App\Models\SalesInvoice;
 use App\Services\CreditNoteService;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -14,7 +15,7 @@ class StoreCreditNoteRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        return $this->user()?->can('create', CreditNote::class) ?? false;
     }
 
     /**

@@ -35,6 +35,8 @@
                     <th class="px-4 py-3">Stock on hand</th>
                     <th class="px-4 py-3">Unit price</th>
                     <th class="px-4 py-3">Valuation</th>
+                    <th class="px-4 py-3">Created by</th>
+                    <th class="px-4 py-3">Updated by</th>
                 </tr>
             </x-slot:head>
 
@@ -45,10 +47,12 @@
                     <td class="px-4 py-3">{{ $product->stock_on_hand }}</td>
                     <td class="px-4 py-3"><x-money :paise="$product->unit_price_paise" /></td>
                     <td class="px-4 py-3"><x-money :paise="$product->valuation_paise" /></td>
+                    <x-audit-cell :user="$product->creator" :at="$product->created_at" />
+                    <x-audit-cell :user="$product->updater" :at="$product->updated_at" />
                 </tr>
             @empty
                 <tr>
-                    <td colspan="5" class="px-4 py-6 text-center text-slate-500">No products found for these filters.</td>
+                    <td colspan="7" class="px-4 py-6 text-center text-slate-500">No products found for these filters.</td>
                 </tr>
             @endforelse
 
@@ -58,6 +62,8 @@
                     <td class="px-4 py-3">{{ $totals['stock_on_hand'] }}</td>
                     <td class="px-4 py-3"></td>
                     <td class="px-4 py-3"><x-money :paise="$totals['valuation_paise']" /></td>
+                    <td class="px-4 py-3"></td>
+                    <td class="px-4 py-3"></td>
                 </tr>
             </x-slot:foot>
         </x-table>

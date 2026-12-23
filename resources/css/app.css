@@ -10,16 +10,24 @@
 }
 
 @media print {
-    body * {
+    html,
+    body,
+    body > div,
+    #app-content {
+        height: auto !important;
+        overflow: visible !important;
+    }
+
+    body:has(#invoice-bill) * {
         visibility: hidden;
     }
 
-    #invoice-bill,
-    #invoice-bill * {
+    body:has(#invoice-bill) #invoice-bill,
+    body:has(#invoice-bill) #invoice-bill * {
         visibility: visible;
     }
 
-    #invoice-bill {
+    body:has(#invoice-bill) #invoice-bill {
         position: absolute;
         inset: 0;
         width: 100%;

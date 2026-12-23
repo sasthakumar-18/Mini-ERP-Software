@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests;
 
-use App\Enums\DocumentStatus;
 use App\Models\SalesInvoice;
 use App\Support\Money;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -16,7 +15,8 @@ class UpdateSalesInvoiceRequest extends FormRequest
         $invoice = $this->route('salesInvoice');
 
         return $invoice instanceof SalesInvoice
-            && $invoice->status === DocumentStatus::Draft;
+            && $invoice->canBeEdited()
+            && ($this->user()?->can('update', $invoice) ?? false);
     }
 
     /**
@@ -39,6 +39,7 @@ class UpdateSalesInvoiceRequest extends FormRequest
                 Rule::exists('products', 'id')->whereNull('deleted_at'),
             ],
             'items.*.quantity' => ['required', 'integer', 'min:1'],
+            'items.*.unit_price' => ['nullable', 'string', 'regex:/^\d+(\.\d{1,2})?$/'],
             'amount_received' => ['nullable', 'string', 'regex:/^\d+(\.\d{1,2})?$/'],
         ];
     }
@@ -50,6 +51,7 @@ class UpdateSalesInvoiceRequest extends FormRequest
     {
         return [
             'amount_received.regex' => 'Enter the amount received in rupees, with up to two decimal places.',
+            'items.*.unit_price.regex' => 'Enter the rate in rupees, with up to two decimal places.',
         ];
     }
 
@@ -66,7 +68,7 @@ class UpdateSalesInvoiceRequest extends FormRequest
      *     customer_id: int,
      *     invoice_date: string,
      *     notes: string|null,
-     *     items: list<array{product_id: int, quantity: int}>,
+     *     items: list<array{product_id: int, quantity: int, unit_price_paise?: int}>,
      *     amount_received_paise: int
      * }
      */
@@ -78,10 +80,18 @@ class UpdateSalesInvoiceRequest extends FormRequest
             'customer_id' => (int) $validated['customer_id'],
             'invoice_date' => $validated['invoice_date'],
             'notes' => $validated['notes'] ?? null,
-            'items' => array_map(fn (array $item): array => [
-                'product_id' => (int) $item['product_id'],
-                'quantity' => (int) $item['quantity'],
-            ], $validated['items']),
+            'items' => array_map(function (array $item): array {
+                $line = [
+                    'product_id' => (int) $item['product_id'],
+                    'quantity' => (int) $item['quantity'],
+                ];
+
+                if (filled($item['unit_price'] ?? null)) {
+                    $line['unit_price_paise'] = Money::rupeesToPaise($item['unit_price']) ?? 0;
+                }
+
+                return $line;
+            }, $validated['items']),
             'amount_received_paise' => Money::rupeesToPaise($validated['amount_received']) ?? 0,
         ];
     }

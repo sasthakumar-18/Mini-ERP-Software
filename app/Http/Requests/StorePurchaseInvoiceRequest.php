@@ -2,8 +2,11 @@
 
 namespace App\Http\Requests;
 
+use App\Models\PurchaseInvoice;
+use App\Services\CurrentCompany;
 use App\Support\Money;
 use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -11,7 +14,7 @@ class StorePurchaseInvoiceRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        return $this->user()?->can('create', PurchaseInvoice::class) ?? false;
     }
 
     /**
@@ -30,7 +33,9 @@ class StorePurchaseInvoiceRequest extends FormRequest
                 'string',
                 'max:50',
                 Rule::unique('purchase_invoices', 'vendor_bill_number')
-                    ->where(fn ($query) => $query->where('vendor_id', $this->integer('vendor_id'))),
+                    ->where(fn (Builder $query) => $query
+                        ->where('company_id', app(CurrentCompany::class)->requireId())
+                        ->where('vendor_id', $this->integer('vendor_id'))),
             ],
             'invoice_date' => ['required', 'date'],
             'notes' => ['nullable', 'string'],

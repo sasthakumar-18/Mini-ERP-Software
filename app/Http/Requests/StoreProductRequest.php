@@ -2,8 +2,11 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Product;
+use App\Services\CurrentCompany;
 use App\Support\Money;
 use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -11,7 +14,7 @@ class StoreProductRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        return $this->user()?->can('create', Product::class) ?? false;
     }
 
     /**
@@ -20,7 +23,9 @@ class StoreProductRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'code' => ['required', 'string', 'max:50', Rule::unique('products', 'code')],
+            'code' => ['required', 'string', 'max:50', Rule::unique('products', 'code')->where(
+                fn (Builder $query) => $query->where('company_id', app(CurrentCompany::class)->requireId())
+            )],
             'name' => ['required', 'string', 'max:150'],
             'unit_price' => ['required', 'string', 'regex:/^\d+(\.\d{1,2})?$/'],
             'tax_percent' => ['required', 'numeric', 'min:0', 'max:100'],

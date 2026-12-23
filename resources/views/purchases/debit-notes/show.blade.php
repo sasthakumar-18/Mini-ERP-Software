@@ -45,6 +45,7 @@
                     @endif
                 </dd>
             </div>
+            <x-audit-fields :record="$note" />
         </dl>
 
         <p class="mt-4 text-sm text-slate-700">{{ $note->reason }}</p>

@@ -13,6 +13,8 @@ use RuntimeException;
 
 class StockService
 {
+    public function __construct(private CurrentCompany $currentCompany) {}
+
     /**
      * Decrease stock for a posted sale.
      *
@@ -120,23 +122,71 @@ class StockService
     {
         $this->assertRunningInTransaction();
 
-        $originalMovements = StockMovement::query()
+        $outstanding = StockMovement::query()
             ->where('reference_type', $reference->getMorphClass())
             ->where('reference_id', $reference->getKey())
-            ->where('type', '!=', StockMovementType::Reversal)
-            ->orderBy('id')
-            ->get();
+            ->selectRaw('product_id, SUM(quantity_change) as net_change')
+            ->groupBy('product_id')
+            ->orderBy('product_id')
+            ->pluck('net_change', 'product_id');
 
-        $productIds = $originalMovements->pluck('product_id')->all();
-        $products = $this->lockProducts($productIds);
+        $lines = [];
 
+        foreach ($outstanding as $productId => $netChange) {
+            if ((int) $netChange === 0) {
+                continue;
+            }
+
+            $lines[] = [
+                'product_id' => (int) $productId,
+                'quantity_change' => -1 * (int) $netChange,
+            ];
+        }
+
+        return $this->reversalLines($lines, $reference, $reason, $createdBy);
+    }
+
+    /**
+     * Write signed reversal movements for a posted document correction.
+     *
+     * @param  list<array{product_id: int, quantity_change: int}>  $lines
+     * @return Collection<int, StockMovement>
+     */
+    public function reversalLines(
+        array $lines,
+        Model $reference,
+        ?string $reason = null,
+        ?int $createdBy = null,
+    ): Collection {
+        $this->assertRunningInTransaction();
+
+        $normalizedLines = [];
+
+        foreach ($lines as $line) {
+            $productId = (int) $line['product_id'];
+            $quantityChange = (int) $line['quantity_change'];
+
+            if ($quantityChange === 0) {
+                continue;
+            }
+
+            $normalizedLines[$productId] = ($normalizedLines[$productId] ?? 0) + $quantityChange;
+        }
+
+        ksort($normalizedLines);
+
+        if ($normalizedLines === []) {
+            return new Collection;
+        }
+
+        $products = $this->lockProducts(array_keys($normalizedLines));
         $reversals = new Collection;
 
-        foreach ($originalMovements as $movement) {
+        foreach ($normalizedLines as $productId => $quantityChange) {
             $reversals->push($this->writeMovement(
-                $products->get($movement->product_id),
+                $products->get($productId),
                 StockMovementType::Reversal,
-                -1 * $movement->quantity_change,
+                $quantityChange,
                 $reference,
                 $reason,
                 $createdBy,
@@ -257,7 +307,7 @@ class StockService
         $product->stock_on_hand = $stockAfter;
         $product->save();
 
-        return StockMovement::query()->create([
+        $movement = new StockMovement([
             'product_id' => $product->id,
             'type' => $type,
             'quantity_change' => $quantityChange,
@@ -265,8 +315,12 @@ class StockService
             'reference_type' => $reference?->getMorphClass(),
             'reference_id' => $reference?->getKey(),
             'reason' => $reason,
-            'created_by' => $createdBy,
         ]);
+        $movement->company_id = $this->currentCompany->requireId();
+        $movement->created_by = $createdBy ?? $this->currentCompany->userId();
+        $movement->save();
+
+        return $movement;
     }
 
     /**

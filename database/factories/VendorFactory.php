@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Models\Vendor;
+use App\Services\CurrentCompany;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -18,6 +19,7 @@ class VendorFactory extends Factory
     public function definition(): array
     {
         return [
+            'company_id' => fn (): ?int => app(CurrentCompany::class)->id(),
             'name' => fake()->company(),
             'email' => fake()->unique()->companyEmail(),
             'phone' => fake()->numerify('9#########'),

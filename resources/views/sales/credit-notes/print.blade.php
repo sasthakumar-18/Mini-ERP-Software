@@ -36,7 +36,7 @@
                 <p class="text-sm text-slate-600">{{ $note->note_date?->toDateString() }}</p>
             </div>
             <div class="text-right text-sm">
-                <p class="font-medium">{{ config('app.name', 'Order Task') }}</p>
+                <x-company-letterhead :company="$note->company" class="text-right" />
                 <p class="mt-1 capitalize">Status: {{ $note->status->value }}</p>
                 <p>Sales invoice: {{ $note->salesInvoice?->invoice_number }}</p>
             </div>

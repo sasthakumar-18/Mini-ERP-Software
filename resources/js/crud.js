@@ -1,3 +1,14 @@
+function showModalError(selector, message) {
+    const $error = $(selector);
+
+    if (!message) {
+        $error.addClass('hidden').text('');
+        return;
+    }
+
+    $error.removeClass('hidden').text(message);
+}
+
 export function initCrudPages() {
     $(document).on('submit', 'form[data-ajax-form]', function (event) {
         event.preventDefault();
@@ -33,6 +44,7 @@ export function initCrudPages() {
     $(document).on('click', '[data-delete-url]', function () {
         const $button = $(this);
 
+        showModalError('#confirm-delete-error', '');
         $('#confirm-delete-message').text(`Delete ${$button.data('delete-name')}? It will be removed from the lists.`);
         $('#confirm-delete-button')
             .data('delete-url', $button.data('delete-url'))
@@ -49,6 +61,7 @@ export function initCrudPages() {
         }
 
         $button.prop('disabled', true).addClass('opacity-60');
+        showModalError('#confirm-delete-error', '');
 
         $.ajax({
             url,
@@ -56,8 +69,62 @@ export function initCrudPages() {
             skipGlobalValidation: true,
         }).done((response) => {
             window.location = response.redirect;
-        }).fail(() => {
+        }).fail((xhr) => {
             $button.prop('disabled', false).removeClass('opacity-60');
+            showModalError('#confirm-delete-error', xhr.responseJSON?.message || 'This record could not be deleted.');
         });
+    });
+
+    $(document).on('click', '[data-confirm-url]', function () {
+        const $button = $(this);
+
+        showModalError('#confirm-action-error', '');
+        $('#confirm-action-message').text($button.data('confirm-message') || 'Continue with this action?');
+        $('#confirm-action-button')
+            .data('confirm-url', $button.data('confirm-url'))
+            .text($button.data('confirm-label') || 'Confirm')
+            .prop('disabled', false)
+            .removeClass('opacity-60');
+    });
+
+    $(document).on('click', '#confirm-action-button', function () {
+        const $button = $(this);
+        const url = $button.data('confirm-url');
+
+        if (!url) {
+            return;
+        }
+
+        $button.prop('disabled', true).addClass('opacity-60');
+        showModalError('#confirm-action-error', '');
+
+        $.ajax({
+            url,
+            method: 'POST',
+            skipGlobalValidation: true,
+        }).done((response) => {
+            window.location = response.redirect;
+        }).fail((xhr) => {
+            $button.prop('disabled', false).removeClass('opacity-60');
+            showModalError('#confirm-action-error', xhr.responseJSON?.message || 'This action could not be completed.');
+        });
+    });
+
+    $(document).on('change', '[data-membership-toggle]', function () {
+        const $toggle = $(this);
+        const companyId = $toggle.data('company-id');
+
+        if (! $toggle.is(':checked') && $toggle.data('last-admin')) {
+            $toggle.prop('checked', true);
+            window.alert(`${$toggle.data('company-name')} must keep at least one admin.`);
+            return;
+        }
+
+        const enabled = $toggle.is(':checked');
+        const lastAdmin = Boolean($toggle.data('last-admin'));
+
+        $(`[data-membership-company="${companyId}"]`).prop('disabled', !enabled);
+        $(`[data-membership-role="${companyId}"]`).prop('disabled', !enabled || lastAdmin);
+        $(`[data-membership-role-lock="${companyId}"]`).prop('disabled', !enabled);
     });
 }

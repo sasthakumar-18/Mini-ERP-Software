@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\DocumentStatus;
+use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\StockMovementType;
 use App\Jobs\SendOrderConfirmation;
@@ -370,5 +371,79 @@ class StoreOrderTest extends TestCase
         Queue::assertPushed(SendOrderConfirmation::class, function (SendOrderConfirmation $job) use ($response): bool {
             return $job->invoice->id === $response->json('data.id');
         });
+    }
+
+    public function test_manager_order_uses_an_overridden_rate(): void
+    {
+        Queue::fake([SendOrderConfirmation::class]);
+
+        $product = Product::factory()->create([
+            'unit_price_paise' => 10000,
+            'tax_percent' => 0,
+            'stock_on_hand' => 4,
+        ]);
+
+        $this->postJson('/api/orders', [
+            'customer_email' => 'rate@example.com',
+            'customer_name' => 'Rate Buyer',
+            'items' => [
+                ['product_id' => $product->id, 'quantity' => 2, 'unit_price_paise' => 7500],
+            ],
+            'amount_received' => 15000,
+        ])->assertCreated()
+            ->assertJsonPath('data.grand_total_paise', 15000)
+            ->assertJsonPath('data.items.0.unit_price_paise', 7500);
+    }
+
+    public function test_unpaid_order_posts_the_invoice_without_a_payment(): void
+    {
+        Queue::fake([SendOrderConfirmation::class]);
+
+        $product = Product::factory()->create([
+            'unit_price_paise' => 10000,
+            'tax_percent' => 0,
+            'stock_on_hand' => 5,
+        ]);
+
+        $this->postJson('/api/orders', [
+            'customer_email' => 'unpaid@example.com',
+            'customer_name' => 'Unpaid Buyer',
+            'items' => [
+                ['product_id' => $product->id, 'quantity' => 1],
+            ],
+            'payment_status' => PaymentStatus::Unpaid->value,
+        ])->assertCreated()
+            ->assertJsonPath('data.payment_status', PaymentStatus::Unpaid->value)
+            ->assertJsonPath('data.amount_received_paise', 0)
+            ->assertJsonPath('data.balance_returned_paise', 0)
+            ->assertJsonCount(0, 'data.payments');
+
+        $this->assertSame(4, $product->fresh()->stock_on_hand);
+        $this->assertSame(0, SalesInvoice::query()->firstOrFail()->payments()->count());
+        Queue::assertPushed(SendOrderConfirmation::class);
+    }
+
+    public function test_paid_order_records_the_selected_payment_method(): void
+    {
+        Queue::fake([SendOrderConfirmation::class]);
+
+        $product = Product::factory()->create([
+            'unit_price_paise' => 10000,
+            'tax_percent' => 0,
+            'stock_on_hand' => 3,
+        ]);
+
+        $this->postJson('/api/orders', [
+            'customer_email' => 'upi@example.com',
+            'customer_name' => 'Upi Buyer',
+            'items' => [
+                ['product_id' => $product->id, 'quantity' => 1],
+            ],
+            'payment_status' => PaymentStatus::Paid->value,
+            'payment_method' => PaymentMethod::Upi->value,
+            'amount_received' => 10000,
+        ])->assertCreated()
+            ->assertJsonPath('data.payment_status', PaymentStatus::Paid->value)
+            ->assertJsonPath('data.payments.0.method', PaymentMethod::Upi->value);
     }
 }

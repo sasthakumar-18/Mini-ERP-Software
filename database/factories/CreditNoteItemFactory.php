@@ -5,6 +5,7 @@ namespace Database\Factories;
 use App\Models\CreditNote;
 use App\Models\CreditNoteItem;
 use App\Models\SalesInvoiceItem;
+use App\Services\CurrentCompany;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -26,6 +27,7 @@ class CreditNoteItemFactory extends Factory
         $lineTax = (int) round($lineSubtotal * $taxPercent / 100);
 
         return [
+            'company_id' => fn (): ?int => app(CurrentCompany::class)->id(),
             'credit_note_id' => CreditNote::factory(),
             'sales_invoice_item_id' => SalesInvoiceItem::factory(),
             'product_id' => fn (array $attributes) => SalesInvoiceItem::query()->find($attributes['sales_invoice_item_id'])?->product_id,

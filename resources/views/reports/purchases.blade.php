@@ -42,6 +42,8 @@
                     <th class="px-4 py-3">Subtotal</th>
                     <th class="px-4 py-3">Tax</th>
                     <th class="px-4 py-3">Grand total</th>
+                    <th class="px-4 py-3">Created by</th>
+                    <th class="px-4 py-3">Updated by</th>
                 </tr>
             </x-slot:head>
 
@@ -58,10 +60,12 @@
                     <td class="px-4 py-3"><x-money :paise="$invoice->subtotal_paise" /></td>
                     <td class="px-4 py-3"><x-money :paise="$invoice->tax_paise" /></td>
                     <td class="px-4 py-3"><x-money :paise="$invoice->grand_total_paise" /></td>
+                    <x-audit-cell :user="$invoice->creator" :at="$invoice->created_at" />
+                    <x-audit-cell :user="$invoice->updater" :at="$invoice->updated_at" />
                 </tr>
             @empty
                 <tr>
-                    <td colspan="9" class="px-4 py-6 text-center text-slate-500">No purchases found for these filters.</td>
+                    <td colspan="11" class="px-4 py-6 text-center text-slate-500">No purchases found for these filters.</td>
                 </tr>
             @endforelse
 
@@ -71,6 +75,8 @@
                     <td class="px-4 py-3"><x-money :paise="$totals['subtotal_paise']" /></td>
                     <td class="px-4 py-3"><x-money :paise="$totals['tax_paise']" /></td>
                     <td class="px-4 py-3"><x-money :paise="$totals['grand_total_paise']" /></td>
+                    <td class="px-4 py-3"></td>
+                    <td class="px-4 py-3"></td>
                 </tr>
             </x-slot:foot>
         </x-table>

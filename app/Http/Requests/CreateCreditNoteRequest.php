@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\CreditNote;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -10,7 +11,7 @@ class CreateCreditNoteRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        return $this->user()?->can('create', CreditNote::class) ?? false;
     }
 
     /**

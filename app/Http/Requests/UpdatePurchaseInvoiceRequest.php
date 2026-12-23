@@ -2,8 +2,9 @@
 
 namespace App\Http\Requests;
 
-use App\Enums\DocumentStatus;
 use App\Models\PurchaseInvoice;
+use App\Services\CurrentCompany;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Validation\Rule;
 
 class UpdatePurchaseInvoiceRequest extends StorePurchaseInvoiceRequest
@@ -13,7 +14,8 @@ class UpdatePurchaseInvoiceRequest extends StorePurchaseInvoiceRequest
         $invoice = $this->route('purchaseInvoice');
 
         return $invoice instanceof PurchaseInvoice
-            && $invoice->status === DocumentStatus::Draft;
+            && $invoice->canBeEdited()
+            && ($this->user()?->can('update', $invoice) ?? false);
     }
 
     /**
@@ -30,7 +32,9 @@ class UpdatePurchaseInvoiceRequest extends StorePurchaseInvoiceRequest
             'string',
             'max:50',
             Rule::unique('purchase_invoices', 'vendor_bill_number')
-                ->where(fn ($query) => $query->where('vendor_id', $this->integer('vendor_id')))
+                ->where(fn (Builder $query) => $query
+                    ->where('company_id', app(CurrentCompany::class)->requireId())
+                    ->where('vendor_id', $this->integer('vendor_id')))
                 ->ignore($invoice->id),
         ];
 

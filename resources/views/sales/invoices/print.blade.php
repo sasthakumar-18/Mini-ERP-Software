@@ -36,7 +36,7 @@
                 <p class="text-sm text-slate-600">{{ $invoice->invoice_date?->toDateString() }}</p>
             </div>
             <div class="text-right text-sm">
-                <p class="font-medium">{{ config('app.name', 'Order Task') }}</p>
+                <x-company-letterhead :company="$invoice->company" class="text-right" />
                 <p class="mt-1 capitalize">Status: {{ $invoice->status->value }}</p>
                 <p class="capitalize">Payment: {{ $invoice->payment_status->value }}</p>
             </div>

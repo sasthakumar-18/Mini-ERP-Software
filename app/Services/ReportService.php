@@ -319,7 +319,11 @@ class ReportService
         $search = (string) ($filters['q'] ?? '');
 
         return SalesInvoice::query()
-            ->with(['customer' => fn ($query) => $query->withTrashed()])
+            ->with([
+                'customer' => fn ($query) => $query->withTrashed(),
+                'creator',
+                'updater',
+            ])
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $query->where(function (Builder $query) use ($search): void {
                     $query->where('invoice_number', 'like', '%'.$search.'%')
@@ -350,7 +354,11 @@ class ReportService
         $search = (string) ($filters['q'] ?? '');
 
         return PurchaseInvoice::query()
-            ->with(['vendor' => fn ($query) => $query->withTrashed()])
+            ->with([
+                'vendor' => fn ($query) => $query->withTrashed(),
+                'creator',
+                'updater',
+            ])
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $query->where(function (Builder $query) use ($search): void {
                     $query->where('invoice_number', 'like', '%'.$search.'%')
@@ -382,6 +390,7 @@ class ReportService
         $search = (string) ($filters['q'] ?? '');
 
         return Product::query()
+            ->with(['creator', 'updater'])
             ->when($search !== '', function (Builder $query) use ($search): void {
                 $query->where(function (Builder $query) use ($search): void {
                     $query->where('name', 'like', '%'.$search.'%')

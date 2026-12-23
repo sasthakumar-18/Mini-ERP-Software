@@ -5,8 +5,12 @@
 @section('content')
     <x-card title="Inventory">
         <x-slot:actions>
-            <x-button href="{{ route('inventory.ledger') }}" variant="secondary">Stock ledger</x-button>
-            <x-button href="{{ route('inventory.adjustments.create') }}">Adjust stock</x-button>
+            @can('viewLedger', \App\Models\Product::class)
+                <x-button href="{{ route('inventory.ledger') }}" variant="secondary">Stock ledger</x-button>
+            @endcan
+            @can('adjust', \App\Models\Product::class)
+                <x-button href="{{ route('inventory.adjustments.create') }}">Adjust stock</x-button>
+            @endcan
         </x-slot:actions>
 
         <form method="GET" action="{{ route('inventory.index') }}" class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -35,6 +39,8 @@
                     <th class="px-4 py-3">Stock on hand</th>
                     <th class="px-4 py-3">Reorder level</th>
                     <th class="px-4 py-3">Status</th>
+                    <th class="px-4 py-3">Created by</th>
+                    <th class="px-4 py-3">Updated by</th>
                     <th class="px-4 py-3"><span class="sr-only">Actions</span></th>
                 </tr>
             </x-slot:head>
@@ -55,16 +61,22 @@
                     <td class="px-4 py-3">
                         <x-status-badge :status="$product->is_active ? 'active' : 'inactive'" />
                     </td>
+                    <x-audit-cell :user="$product->creator" :at="$product->created_at" />
+                    <x-audit-cell :user="$product->updater" :at="$product->updated_at" />
                     <td class="px-4 py-3">
                         <div class="flex justify-end gap-2">
-                            <a href="{{ route('inventory.ledger', ['product_id' => $product->id]) }}" class="text-sm font-medium text-teal-700 hover:underline">Ledger</a>
-                            <a href="{{ route('products.show', $product) }}" class="text-sm font-medium text-slate-700 hover:underline">View</a>
+                            @can('viewLedger', \App\Models\Product::class)
+                                <a href="{{ route('inventory.ledger', ['product_id' => $product->id]) }}" class="text-sm font-medium text-teal-700 hover:underline">Ledger</a>
+                            @endcan
+                            @can('view', $product)
+                                <a href="{{ route('products.show', $product) }}" class="text-sm font-medium text-slate-700 hover:underline">View</a>
+                            @endcan
                         </div>
                     </td>
                 </tr>
             @empty
                 <tr>
-                    <td colspan="6" class="px-4 py-6 text-center text-slate-500">No products found.</td>
+                    <td colspan="8" class="px-4 py-6 text-center text-slate-500">No products found.</td>
                 </tr>
             @endforelse
         </x-table>

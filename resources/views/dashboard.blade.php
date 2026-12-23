@@ -46,7 +46,9 @@
         <div class="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
             <x-card title="Low stock" class="min-w-0">
                 <x-slot:actions>
-                    <x-button href="{{ route('purchases.invoices.create') }}">Create Purchase</x-button>
+                    @can('create', \App\Models\PurchaseInvoice::class)
+                        <x-button href="{{ route('purchases.invoices.create') }}">Create Purchase</x-button>
+                    @endcan
                 </x-slot:actions>
 
                 <ul class="flex flex-col gap-3">
@@ -81,6 +83,8 @@
                             <th class="px-4 py-3">Customer</th>
                             <th class="px-4 py-3">Status</th>
                             <th class="px-4 py-3">Grand total</th>
+                            <th class="px-4 py-3">Created by</th>
+                            <th class="px-4 py-3">Updated by</th>
                             <th class="px-4 py-3"><span class="sr-only">Actions</span></th>
                         </tr>
                     </x-slot:head>
@@ -92,13 +96,15 @@
                             <td class="px-4 py-3">{{ $invoice->customer?->name }}</td>
                             <td class="px-4 py-3"><x-status-badge :status="$invoice->status" /></td>
                             <td class="px-4 py-3"><x-money :paise="$invoice->grand_total_paise" /></td>
+                            <x-audit-cell :user="$invoice->creator" :at="$invoice->created_at" />
+                            <x-audit-cell :user="$invoice->updater" :at="$invoice->updated_at" />
                             <td class="px-4 py-3 text-right">
                                 <a href="{{ route('sales.invoices.show', $invoice) }}" class="text-sm font-medium text-teal-700 hover:underline">View</a>
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="6" class="px-4 py-6 text-center text-slate-500">No invoices yet.</td>
+                            <td colspan="8" class="px-4 py-6 text-center text-slate-500">No invoices yet.</td>
                         </tr>
                     @endforelse
                 </x-table>

@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Models\Product;
+use App\Services\CurrentCompany;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -18,6 +19,7 @@ class ProductFactory extends Factory
     public function definition(): array
     {
         return [
+            'company_id' => fn (): ?int => app(CurrentCompany::class)->id(),
             'code' => strtoupper(fake()->unique()->bothify('SKU-####')),
             'name' => fake()->unique()->words(3, true),
             'unit_price_paise' => fake()->numberBetween(1_000, 250_000),

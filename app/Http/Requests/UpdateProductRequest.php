@@ -3,8 +3,10 @@
 namespace App\Http\Requests;
 
 use App\Models\Product;
+use App\Services\CurrentCompany;
 use App\Support\Money;
 use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -12,7 +14,10 @@ class UpdateProductRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        $product = $this->route('product');
+
+        return $product instanceof Product
+            && ($this->user()?->can('update', $product) ?? false);
     }
 
     /**
@@ -24,7 +29,9 @@ class UpdateProductRequest extends FormRequest
         $product = $this->route('product');
 
         return [
-            'code' => ['required', 'string', 'max:50', Rule::unique('products', 'code')->ignore($product->id)],
+            'code' => ['required', 'string', 'max:50', Rule::unique('products', 'code')
+                ->where(fn (Builder $query) => $query->where('company_id', app(CurrentCompany::class)->requireId()))
+                ->ignore($product->id)],
             'name' => ['required', 'string', 'max:150'],
             'unit_price' => ['required', 'string', 'regex:/^\d+(\.\d{1,2})?$/'],
             'tax_percent' => ['required', 'numeric', 'min:0', 'max:100'],

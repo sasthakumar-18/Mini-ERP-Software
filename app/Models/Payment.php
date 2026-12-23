@@ -3,11 +3,12 @@
 namespace App\Models;
 
 use App\Enums\PaymentMethod;
+use App\Models\Concerns\Auditable;
+use App\Models\Concerns\BelongsToCompany;
 use Database\Factories\PaymentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 #[Fillable([
@@ -17,12 +18,16 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
     'method',
     'reference',
     'paid_at',
-    'created_by',
 ])]
 class Payment extends Model
 {
     /** @use HasFactory<PaymentFactory> */
-    use HasFactory;
+    use Auditable, BelongsToCompany, HasFactory;
+
+    public function auditsUpdatedBy(): bool
+    {
+        return false;
+    }
 
     /**
      * @return array<string, string>
@@ -39,10 +44,5 @@ class Payment extends Model
     public function payable(): MorphTo
     {
         return $this->morphTo();
-    }
-
-    public function creator(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'created_by');
     }
 }

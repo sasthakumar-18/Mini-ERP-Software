@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\PurchaseInvoice;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -9,7 +10,10 @@ class CancelPurchaseInvoiceRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        $invoice = $this->route('purchaseInvoice');
+
+        return $invoice instanceof PurchaseInvoice
+            && ($this->user()?->can('cancel', $invoice) ?? false);
     }
 
     /**

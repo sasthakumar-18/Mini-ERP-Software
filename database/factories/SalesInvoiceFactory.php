@@ -6,6 +6,7 @@ use App\Enums\DocumentStatus;
 use App\Enums\PaymentStatus;
 use App\Models\Customer;
 use App\Models\SalesInvoice;
+use App\Services\CurrentCompany;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -26,6 +27,7 @@ class SalesInvoiceFactory extends Factory
         $grandTotal = (int) (round($unrounded / 100) * 100);
 
         return [
+            'company_id' => fn (): ?int => app(CurrentCompany::class)->id(),
             'invoice_number' => 'INV-'.now()->year.'-'.fake()->unique()->numerify('####'),
             'customer_id' => Customer::factory(),
             'status' => DocumentStatus::Draft,
@@ -39,7 +41,6 @@ class SalesInvoiceFactory extends Factory
             'payment_status' => PaymentStatus::Unpaid,
             'idempotency_key' => null,
             'notes' => fake()->optional()->sentence(),
-            'created_by' => null,
             'posted_at' => null,
             'cancelled_at' => null,
             'cancel_reason' => null,

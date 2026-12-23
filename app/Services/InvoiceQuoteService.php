@@ -3,16 +3,18 @@
 namespace App\Services;
 
 use App\Models\Product;
+use App\Support\CompanyAccess;
 
 class InvoiceQuoteService
 {
     public function __construct(
         private InvoiceCalculator $calculator,
         private ChangeDenominationService $denominations,
+        private CompanyAccess $access,
     ) {}
 
     /**
-     * @param  list<array{product_id: int, quantity: int}>  $items
+     * @param  list<array{product_id: int, quantity: int, unit_price_paise?: int|null}>  $items
      * @return array<string, mixed>
      */
     public function quote(array $items, ?int $amountReceivedPaise): array
@@ -36,7 +38,7 @@ class InvoiceQuoteService
                 'product_code' => $product->code,
                 'product_name' => $product->name,
                 'quantity' => (int) $item['quantity'],
-                'unit_price_paise' => $product->unit_price_paise,
+                'unit_price_paise' => $this->unitPricePaise($product, $item),
                 'tax_percent' => $product->tax_percent,
                 'stock_on_hand' => $product->stock_on_hand,
             ];
@@ -59,5 +61,21 @@ class InvoiceQuoteService
                 ? $this->denominations->breakdown($balanceReturnedPaise)
                 : ['notes' => [], 'remaining_paise' => 0],
         ];
+    }
+
+    /**
+     * @param  array{unit_price_paise?: int|null}  $item
+     */
+    public function unitPricePaise(Product $product, array $item): int
+    {
+        if (
+            $this->access->canManageOperations()
+            && array_key_exists('unit_price_paise', $item)
+            && $item['unit_price_paise'] !== null
+        ) {
+            return (int) $item['unit_price_paise'];
+        }
+
+        return (int) $product->unit_price_paise;
     }
 }

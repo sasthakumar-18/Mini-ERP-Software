@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\DebitNote;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -9,7 +10,10 @@ class CancelDebitNoteRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        $note = $this->route('debitNote');
+
+        return $note instanceof DebitNote
+            && ($this->user()?->can('cancel', $note) ?? false);
     }
 
     /**

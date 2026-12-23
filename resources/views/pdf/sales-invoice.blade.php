@@ -24,6 +24,8 @@
         };
     @endphp
 
+    @include('pdf.partials.company', ['company' => $company ?? $invoice->company])
+
     <h1>Sales Invoice</h1>
     <p>
         Invoice: {{ $invoice->invoice_number }}<br>

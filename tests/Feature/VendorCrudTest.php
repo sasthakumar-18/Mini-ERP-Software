@@ -85,7 +85,10 @@ class VendorCrudTest extends TestCase
         $response->assertOk()
             ->assertSee('Purchase history')
             ->assertSee('PUR-2026-0001')
-            ->assertSee('PUR-2026-0002');
+            ->assertSee('PUR-2026-0002')
+            ->assertSee('Created by')
+            ->assertSee('Updated by')
+            ->assertSee($this->user->name);
         $this->assertLessThan(
             strpos($response->getContent(), 'PUR-2026-0001'),
             strpos($response->getContent(), 'PUR-2026-0002'),

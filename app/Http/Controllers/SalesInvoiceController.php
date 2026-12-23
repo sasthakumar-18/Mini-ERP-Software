@@ -11,61 +11,60 @@ use App\Models\Customer;
 use App\Models\Product;
 use App\Models\SalesInvoice;
 use App\Services\SalesInvoiceService;
+use App\Support\CompanyAccess;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class SalesInvoiceController extends Controller
 {
-    public function index(IndexSalesInvoiceRequest $request): View
+    public function index(IndexSalesInvoiceRequest $request, SalesInvoiceService $invoices): View
     {
-        $filters = $request->validated();
-        $search = $filters['q'] ?? '';
+        $filters = $request->listFilters();
+        $customers = Customer::query()
+            ->orderBy('name')
+            ->orderBy('id')
+            ->get(['id', 'name']);
 
-        $invoices = SalesInvoice::query()
-            ->with(['customer' => fn ($query) => $query->withTrashed()])
-            ->when($search !== '', function ($query) use ($search): void {
-                $query->where(function ($query) use ($search): void {
-                    $query->where('invoice_number', 'like', '%'.$search.'%')
-                        ->orWhereHas('customer', function ($query) use ($search): void {
-                            $query->withTrashed()
-                                ->where(function ($query) use ($search): void {
-                                    $query->where('name', 'like', '%'.$search.'%')
-                                        ->orWhere('email', 'like', '%'.$search.'%');
-                                });
-                        });
-                });
-            })
-            ->when($filters['from_date'] ?? null, fn ($query, $fromDate) => $query->whereDate('invoice_date', '>=', $fromDate))
-            ->when($filters['to_date'] ?? null, fn ($query, $toDate) => $query->whereDate('invoice_date', '<=', $toDate))
-            ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
-            ->when($filters['payment_status'] ?? null, fn ($query, $paymentStatus) => $query->where('payment_status', $paymentStatus))
-            ->latest('invoice_date')
-            ->orderByDesc('id')
-            ->paginate(15)
-            ->withQueryString();
-
-        return view('sales.invoices.index', [
-            'invoices' => $invoices,
-            'search' => $search,
-            'fromDate' => $filters['from_date'] ?? '',
-            'toDate' => $filters['to_date'] ?? '',
-            'status' => $filters['status'] ?? '',
-            'paymentStatus' => $filters['payment_status'] ?? '',
+        $data = [
+            'invoices' => $invoices->paginateList($filters),
+            'totals' => $invoices->listTotals($filters),
+            'filters' => $filters,
+            'customers' => $customers,
             'statuses' => collect(DocumentStatus::cases())->mapWithKeys(
                 fn (DocumentStatus $status): array => [$status->value => ucfirst($status->value)]
             ),
             'paymentStatuses' => collect(PaymentStatus::cases())->mapWithKeys(
                 fn (PaymentStatus $status): array => [$status->value => ucfirst($status->value)]
             ),
-        ]);
+            'activeFilterCount' => collect([
+                $filters['status'],
+                $filters['payment_status'],
+                $filters['customer_id'],
+                $filters['min_amount'] || $filters['max_amount'] ? 'amount' : null,
+            ])->filter()->count(),
+        ];
+
+        if ($request->ajax() || $request->headers->get('X-List-Partial') === '1') {
+            return view('sales.invoices.partials.results', $data);
+        }
+
+        return view('sales.invoices.index', $data);
     }
 
-    public function create(): View
+    public function export(IndexSalesInvoiceRequest $request, SalesInvoiceService $invoices): StreamedResponse
     {
+        return $invoices->exportList($request->listFilters());
+    }
+
+    public function create(CompanyAccess $access): View
+    {
+        $this->authorize('create', SalesInvoice::class);
+
         $products = Product::query()
             ->where('is_active', true)
             ->orderBy('name')
@@ -79,17 +78,28 @@ class SalesInvoiceController extends Controller
                 'stock_on_hand',
             ]);
 
+        $customers = Customer::query()
+            ->orderBy('name')
+            ->orderBy('id')
+            ->get(['id', 'name', 'email']);
+
         return view('sales.invoices.create', [
             'products' => $products,
+            'customers' => $customers,
+            'canEditRate' => $access->canManageOperations(),
         ]);
     }
 
     public function show(SalesInvoice $salesInvoice): View
     {
+        $this->authorize('view', $salesInvoice);
+
         $salesInvoice->load([
             'customer' => fn ($query) => $query->withTrashed(),
             'items',
             'payments',
+            'creator',
+            'updater',
             'creditNotes' => fn ($query) => $query->latest('note_date')->orderByDesc('id'),
         ]);
 
@@ -98,17 +108,21 @@ class SalesInvoiceController extends Controller
         ]);
     }
 
-    public function edit(SalesInvoice $salesInvoice): View|RedirectResponse
+    public function edit(SalesInvoice $salesInvoice, CompanyAccess $access): View|RedirectResponse
     {
-        if ($salesInvoice->status !== DocumentStatus::Draft) {
+        $this->authorize('update', $salesInvoice);
+
+        if (! $salesInvoice->canBeEdited()) {
             return redirect()
                 ->route('sales.invoices.show', $salesInvoice)
-                ->with('error', 'Only draft invoices can be edited.');
+                ->with('error', $salesInvoice->editBlockedReason());
         }
 
         $salesInvoice->load(['customer', 'items']);
 
         $productIds = $salesInvoice->items->pluck('product_id')->all();
+        $itemsByProduct = $salesInvoice->items->keyBy('product_id');
+        $restoreSoldStock = $salesInvoice->status === DocumentStatus::Posted;
 
         $products = Product::query()
             ->where(function ($query) use ($productIds): void {
@@ -117,7 +131,20 @@ class SalesInvoiceController extends Controller
             })
             ->orderBy('name')
             ->orderBy('id')
-            ->get(['id', 'code', 'name', 'unit_price_paise', 'tax_percent']);
+            ->get(['id', 'code', 'name', 'unit_price_paise', 'tax_percent', 'stock_on_hand'])
+            ->map(function (Product $product) use ($itemsByProduct, $restoreSoldStock): array {
+                $item = $itemsByProduct->get($product->id);
+
+                return [
+                    'id' => $product->id,
+                    'code' => $product->code,
+                    'name' => $product->name,
+                    'unit_price_paise' => $item?->unit_price_paise ?? $product->unit_price_paise,
+                    'tax_percent' => $item?->tax_percent ?? $product->tax_percent,
+                    'stock_on_hand' => $product->stock_on_hand + ($restoreSoldStock ? (int) ($item?->quantity ?? 0) : 0),
+                ];
+            })
+            ->values();
 
         $customers = Customer::query()
             ->orderBy('name')
@@ -128,6 +155,7 @@ class SalesInvoiceController extends Controller
             'invoice' => $salesInvoice,
             'products' => $products,
             'customers' => $customers,
+            'canEditRate' => $access->canManageOperations(),
         ]);
     }
 
@@ -161,10 +189,13 @@ class SalesInvoiceController extends Controller
 
     public function print(SalesInvoice $salesInvoice): View
     {
+        $this->authorize('view', $salesInvoice);
+
         $salesInvoice->load([
             'customer' => fn ($query) => $query->withTrashed(),
             'items',
             'payments',
+            'company',
         ]);
 
         return view('sales.invoices.print', [
@@ -174,13 +205,17 @@ class SalesInvoiceController extends Controller
 
     public function pdf(SalesInvoice $salesInvoice): Response
     {
+        $this->authorize('view', $salesInvoice);
+
         $salesInvoice->load([
             'customer' => fn ($query) => $query->withTrashed(),
             'items',
+            'company',
         ]);
 
         return Pdf::loadView('pdf.sales-invoice', [
             'invoice' => $salesInvoice,
+            'company' => $salesInvoice->company,
         ])->setPaper('a4')->download($salesInvoice->invoice_number.'.pdf');
     }
 

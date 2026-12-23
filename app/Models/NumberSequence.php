@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\NumberSequenceType;
+use App\Models\Concerns\BelongsToCompany;
 use Database\Factories\NumberSequenceFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -12,7 +13,7 @@ use Illuminate\Database\Eloquent\Model;
 class NumberSequence extends Model
 {
     /** @use HasFactory<NumberSequenceFactory> */
-    use HasFactory;
+    use BelongsToCompany, HasFactory;
 
     public $timestamps = false;
 

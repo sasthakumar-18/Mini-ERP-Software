@@ -5,6 +5,7 @@ namespace Database\Factories;
 use App\Models\DebitNote;
 use App\Models\DebitNoteItem;
 use App\Models\PurchaseInvoiceItem;
+use App\Services\CurrentCompany;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -26,6 +27,7 @@ class DebitNoteItemFactory extends Factory
         $lineTax = (int) round($lineSubtotal * $taxPercent / 100);
 
         return [
+            'company_id' => fn (): ?int => app(CurrentCompany::class)->id(),
             'debit_note_id' => DebitNote::factory(),
             'purchase_invoice_item_id' => PurchaseInvoiceItem::factory(),
             'product_id' => fn (array $attributes) => PurchaseInvoiceItem::query()->find($attributes['purchase_invoice_item_id'])?->product_id,

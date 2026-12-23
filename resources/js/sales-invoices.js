@@ -16,7 +16,10 @@ export function initSalesInvoicePages() {
     $(document).on('click', '[data-cancel-url]', function () {
         const $button = $(this);
 
-        $('#cancel-invoice-message').text(`Cancel ${$button.data('cancel-name')}? Posted documents stay on record and stock is reversed.`);
+        $('#cancel-invoice-message').text(
+            $button.data('cancel-message')
+                || `Cancel ${$button.data('cancel-name')}? Posted documents stay on record and stock is reversed.`,
+        );
         $('#cancel-invoice-form').attr('action', $button.data('cancel-url'));
         $('#cancel-invoice-form').find('[name="cancel_reason"]').val('');
         window.clearValidationErrors($('#cancel-invoice-form'));

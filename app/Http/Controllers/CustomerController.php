@@ -15,7 +15,8 @@ class CustomerController extends Controller
 {
     public function index(IndexCustomerRequest $request): View
     {
-        $search = $request->validated('q') ?? '';
+        $filters = $request->listFilters();
+        $search = $filters['q'];
 
         $customers = Customer::query()
             ->when($search !== '', function ($query) use ($search): void {
@@ -25,19 +26,28 @@ class CustomerController extends Controller
                         ->orWhere('phone', 'like', '%'.$search.'%');
                 });
             })
-            ->orderBy('name')
+            ->when($filters['has_phone'] === 'yes', fn ($query) => $query->whereNotNull('phone')->where('phone', '!=', ''))
+            ->when($filters['has_phone'] === 'no', function ($query): void {
+                $query->where(function ($query): void {
+                    $query->whereNull('phone')->orWhere('phone', '');
+                });
+            })
+            ->orderBy($filters['sort'], $filters['direction'])
             ->orderBy('id')
-            ->paginate(15)
+            ->paginate($filters['per_page'])
             ->withQueryString();
 
-        return view('customers.index', [
+        return $this->listView($request, 'customers.index', 'customers.partials.results', [
             'customers' => $customers,
-            'search' => $search,
+            'filters' => $filters,
+            'activeFilterCount' => $filters['has_phone'] ? 1 : 0,
         ]);
     }
 
     public function create(): View
     {
+        $this->authorize('create', Customer::class);
+
         return view('customers.create');
     }
 
@@ -59,6 +69,10 @@ class CustomerController extends Controller
 
     public function show(Customer $customer): View
     {
+        $this->authorize('view', $customer);
+
+        $customer->load(['creator', 'updater']);
+
         $orders = $customer->salesInvoices()
             ->latest()
             ->orderByDesc('id')
@@ -73,6 +87,8 @@ class CustomerController extends Controller
 
     public function edit(Customer $customer): View
     {
+        $this->authorize('update', $customer);
+
         return view('customers.edit', [
             'customer' => $customer,
         ]);
@@ -96,6 +112,8 @@ class CustomerController extends Controller
 
     public function destroy(Request $request, Customer $customer): RedirectResponse|JsonResponse
     {
+        $this->authorize('delete', $customer);
+
         $customer->delete();
 
         return $this->savedResponse(

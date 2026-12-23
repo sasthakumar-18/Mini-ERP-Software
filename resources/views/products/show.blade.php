@@ -45,6 +45,7 @@
                 <dt class="text-xs font-medium uppercase tracking-wide text-slate-500">Status</dt>
                 <dd class="mt-1"><x-status-badge :status="$product->is_active ? 'active' : 'inactive'" /></dd>
             </div>
+            <x-audit-fields :record="$product" />
         </dl>
     </x-card>
 

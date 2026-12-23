@@ -3,7 +3,9 @@
 namespace App\Http\Requests;
 
 use App\Models\Customer;
+use App\Services\CurrentCompany;
 use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -11,7 +13,10 @@ class UpdateCustomerRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        $customer = $this->route('customer');
+
+        return $customer instanceof Customer
+            && ($this->user()?->can('update', $customer) ?? false);
     }
 
     /**
@@ -24,7 +29,9 @@ class UpdateCustomerRequest extends FormRequest
 
         return [
             'name' => ['required', 'string', 'max:150'],
-            'email' => ['required', 'email', 'max:255', Rule::unique('customers', 'email')->ignore($customer->id)],
+            'email' => ['required', 'email', 'max:255', Rule::unique('customers', 'email')
+                ->where(fn (Builder $query) => $query->where('company_id', app(CurrentCompany::class)->requireId()))
+                ->ignore($customer->id)],
             'phone' => ['nullable', 'string', 'max:20'],
             'address' => ['nullable', 'string'],
         ];

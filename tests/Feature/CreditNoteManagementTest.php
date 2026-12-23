@@ -31,7 +31,7 @@ class CreditNoteManagementTest extends TestCase
 
         $this->get(route('sales.credit-notes.create'))
             ->assertOk()
-            ->assertSee('New credit note')
+            ->assertSee('New Credit Note')
             ->assertSee($invoice->invoice_number)
             ->assertSee('Select a posted sales invoice to load returnable items.');
 
@@ -39,6 +39,8 @@ class CreditNoteManagementTest extends TestCase
             ->assertOk()
             ->assertSee('Assam Tea 500g')
             ->assertSee('Remaining')
+            ->assertSee('Order Summary')
+            ->assertSee('Close')
             ->assertSee('5');
     }
 
@@ -259,6 +261,12 @@ class CreditNoteManagementTest extends TestCase
 
     public function test_print_layout_renders_an_a4_credit_note(): void
     {
+        $this->company->update([
+            'name' => 'Nilgiri Traders',
+            'address' => '12 Market Road, Coimbatore',
+            'gstin' => '33AAAAA0000A1Z5',
+        ]);
+
         $note = CreditNote::factory()->posted()->create([
             'note_number' => 'CN-2026-0401',
         ]);
@@ -267,7 +275,20 @@ class CreditNoteManagementTest extends TestCase
             ->assertOk()
             ->assertSee('CN-2026-0401')
             ->assertSee('Print A4')
-            ->assertSee('size: A4', false);
+            ->assertSee('size: A4', false)
+            ->assertSee('Nilgiri Traders')
+            ->assertSee('12 Market Road, Coimbatore')
+            ->assertSee('GSTIN: 33AAAAA0000A1Z5');
+
+        $note->load(['customer', 'salesInvoice', 'items', 'company']);
+        $html = view('pdf.credit-note', [
+            'note' => $note,
+            'company' => $note->company,
+        ])->render();
+
+        $this->assertStringContainsString('Nilgiri Traders', $html);
+        $this->assertStringContainsString('12 Market Road, Coimbatore', $html);
+        $this->assertStringContainsString('GSTIN: 33AAAAA0000A1Z5', $html);
     }
 
     public function test_credit_note_pdf_downloads_as_a_pdf_file(): void

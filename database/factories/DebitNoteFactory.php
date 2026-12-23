@@ -5,6 +5,7 @@ namespace Database\Factories;
 use App\Enums\DocumentStatus;
 use App\Models\DebitNote;
 use App\Models\PurchaseInvoice;
+use App\Services\CurrentCompany;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -25,6 +26,7 @@ class DebitNoteFactory extends Factory
         $total = (int) (round($unrounded / 100) * 100);
 
         return [
+            'company_id' => fn (): ?int => app(CurrentCompany::class)->id(),
             'note_number' => 'DN-'.now()->year.'-'.fake()->unique()->numerify('####'),
             'purchase_invoice_id' => PurchaseInvoice::factory(),
             'vendor_id' => fn (array $attributes) => PurchaseInvoice::query()->find($attributes['purchase_invoice_id'])?->vendor_id,
@@ -35,7 +37,6 @@ class DebitNoteFactory extends Factory
             'tax_paise' => $tax,
             'round_off_paise' => $total - $unrounded,
             'total_paise' => $total,
-            'created_by' => null,
             'posted_at' => null,
             'cancelled_at' => null,
             'cancel_reason' => null,

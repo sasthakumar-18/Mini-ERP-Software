@@ -24,6 +24,8 @@
         };
     @endphp
 
+    @include('pdf.partials.company', ['company' => $company ?? $note->company])
+
     <h1>Credit Note</h1>
     <p>
         Note: {{ $note->note_number }}<br>

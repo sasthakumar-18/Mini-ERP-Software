@@ -25,6 +25,7 @@ class InventoryController extends Controller
         $threshold = (int) config('inventory.low_stock_threshold');
 
         $products = Product::query()
+            ->with(['creator', 'updater'])
             ->when($search !== '', function ($query) use ($search): void {
                 $query->where(function ($query) use ($search): void {
                     $query->where('name', 'like', '%'.$search.'%')
@@ -46,45 +47,75 @@ class InventoryController extends Controller
 
     public function ledger(IndexStockLedgerRequest $request): View
     {
-        $filters = $request->validated();
+        $filters = $request->listFilters();
+        $search = $filters['q'];
 
         $movements = StockMovement::query()
+            ->select('stock_movements.*')
             ->with([
                 'product' => fn ($query) => $query->withTrashed(),
                 'reference' => fn (MorphTo $morphTo) => $morphTo->withTrashed(),
+                'creator',
             ])
-            ->when($filters['product_id'] ?? null, fn ($query, $productId) => $query->where('product_id', $productId))
-            ->when($filters['from_date'] ?? null, fn ($query, $fromDate) => $query->whereDate('created_at', '>=', $fromDate))
-            ->when($filters['to_date'] ?? null, fn ($query, $toDate) => $query->whereDate('created_at', '<=', $toDate))
-            ->when($filters['type'] ?? null, fn ($query, $type) => $query->where('type', $type))
-            ->latest('created_at')
-            ->orderByDesc('id')
-            ->paginate(20)
-            ->withQueryString();
+            ->when($search !== '', function ($query) use ($search): void {
+                $query->where(function ($query) use ($search): void {
+                    $query->where('stock_movements.reason', 'like', '%'.$search.'%')
+                        ->orWhereHas('product', function ($query) use ($search): void {
+                            $query->withTrashed()
+                                ->where(function ($query) use ($search): void {
+                                    $query->where('name', 'like', '%'.$search.'%')
+                                        ->orWhere('code', 'like', '%'.$search.'%');
+                                });
+                        });
+                });
+            })
+            ->when($filters['product_id'], fn ($query, $productId) => $query->where('stock_movements.product_id', $productId))
+            ->when($filters['from_date'], fn ($query, $fromDate) => $query->whereDate('stock_movements.created_at', '>=', $fromDate))
+            ->when($filters['to_date'], fn ($query, $toDate) => $query->whereDate('stock_movements.created_at', '<=', $toDate))
+            ->when($filters['type'], fn ($query, $type) => $query->where('stock_movements.type', $type));
+
+        match ($filters['sort']) {
+            'product_name' => $movements->orderBy(
+                Product::query()
+                    ->withTrashed()
+                    ->select('name')
+                    ->whereColumn('products.id', 'stock_movements.product_id')
+                    ->limit(1),
+                $filters['direction'],
+            ),
+            'type' => $movements->orderBy('stock_movements.type', $filters['direction']),
+            'quantity_change' => $movements->orderBy('stock_movements.quantity_change', $filters['direction']),
+            'stock_after' => $movements->orderBy('stock_movements.stock_after', $filters['direction']),
+            default => $movements->orderBy('stock_movements.created_at', $filters['direction']),
+        };
 
         $products = Product::query()
             ->orderBy('name')
             ->orderBy('id')
             ->get(['id', 'code', 'name']);
 
-        return view('inventory.ledger', [
-            'movements' => $movements,
-            'products' => $products,
+        $data = [
+            'movements' => $movements->orderByDesc('stock_movements.id')->paginate($filters['per_page'])->withQueryString(),
+            'filters' => $filters,
             'productOptions' => $products->mapWithKeys(
                 fn (Product $product): array => [$product->id => $product->code.' · '.$product->name]
             ),
             'typeOptions' => collect(StockMovementType::cases())->mapWithKeys(
                 fn (StockMovementType $type): array => [$type->value => str_replace('_', ' ', $type->value)]
             ),
-            'productId' => $filters['product_id'] ?? '',
-            'fromDate' => $filters['from_date'] ?? '',
-            'toDate' => $filters['to_date'] ?? '',
-            'type' => $filters['type'] ?? '',
-        ]);
+            'activeFilterCount' => collect([
+                $filters['product_id'],
+                $filters['type'],
+            ])->filter()->count(),
+        ];
+
+        return $this->listView($request, 'inventory.ledger', 'inventory.partials.ledger-results', $data);
     }
 
     public function createAdjustment(): View
     {
+        $this->authorize('adjust', Product::class);
+
         $products = Product::query()
             ->orderBy('name')
             ->orderBy('id')

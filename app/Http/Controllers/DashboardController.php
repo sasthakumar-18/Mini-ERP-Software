@@ -10,6 +10,8 @@ class DashboardController extends Controller
 {
     public function index(DashboardService $dashboard): View
     {
+        $this->authorize('viewDashboard');
+
         return view('dashboard', [
             'summary' => $dashboard->summary(),
             'lowStockProducts' => $dashboard->lowStockProducts(),
@@ -19,11 +21,15 @@ class DashboardController extends Controller
 
     public function salesChart(DashboardService $dashboard): JsonResponse
     {
+        $this->authorize('viewDashboard');
+
         return response()->json($dashboard->salesLastSevenDays());
     }
 
     public function topProductsChart(DashboardService $dashboard): JsonResponse
     {
+        $this->authorize('viewDashboard');
+
         return response()->json($dashboard->topProducts());
     }
 }

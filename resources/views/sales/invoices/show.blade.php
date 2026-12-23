@@ -8,19 +8,29 @@
             <x-button href="{{ route('sales.invoices.print', $invoice) }}" variant="secondary">Print</x-button>
             <x-button href="{{ route('sales.invoices.pdf', $invoice) }}" variant="secondary">Download PDF</x-button>
             @if ($invoice->status === \App\Enums\DocumentStatus::Posted)
-                <x-button href="{{ route('sales.credit-notes.create', ['sales_invoice_id' => $invoice->id]) }}" variant="secondary">Credit note</x-button>
-            @endif
-            @if ($invoice->status === \App\Enums\DocumentStatus::Draft)
-                <x-button href="{{ route('sales.invoices.edit', $invoice) }}" variant="secondary">Edit</x-button>
+                @can('create', \App\Models\CreditNote::class)
+                    <x-button href="{{ route('sales.credit-notes.create', ['sales_invoice_id' => $invoice->id]) }}" variant="secondary">Credit note</x-button>
+                @endcan
             @endif
             @if ($invoice->status !== \App\Enums\DocumentStatus::Cancelled)
-                <x-button
-                    type="button"
-                    variant="danger"
-                    data-modal-open="cancel-invoice"
-                    data-cancel-url="{{ route('sales.invoices.cancel', $invoice) }}"
-                    data-cancel-name="{{ $invoice->invoice_number }}"
-                >Cancel invoice</x-button>
+                @can('update', $invoice)
+                    @if ($invoice->canBeEdited())
+                        <x-button href="{{ route('sales.invoices.edit', $invoice) }}" variant="secondary">Edit</x-button>
+                    @else
+                        <x-button type="button" variant="secondary" disabled title="{{ $invoice->editBlockedReason() }}">Edit</x-button>
+                    @endif
+                @endcan
+            @endif
+            @if ($invoice->status !== \App\Enums\DocumentStatus::Cancelled)
+                @can('cancel', $invoice)
+                    <x-button
+                        type="button"
+                        variant="danger"
+                        data-modal-open="cancel-invoice"
+                        data-cancel-url="{{ route('sales.invoices.cancel', $invoice) }}"
+                        data-cancel-name="{{ $invoice->invoice_number }}"
+                    >Cancel invoice</x-button>
+                @endcan
             @endif
         </x-slot:actions>
 
@@ -42,6 +52,7 @@
                 <dd class="mt-1 text-sm text-slate-900">{{ $invoice->customer?->name }}</dd>
                 <dd class="text-sm text-slate-500">{{ $invoice->customer?->email }}</dd>
             </div>
+            <x-audit-fields :record="$invoice" />
         </dl>
 
         @if ($invoice->notes)

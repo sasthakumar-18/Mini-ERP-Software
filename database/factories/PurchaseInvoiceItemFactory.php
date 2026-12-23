@@ -5,6 +5,7 @@ namespace Database\Factories;
 use App\Models\Product;
 use App\Models\PurchaseInvoice;
 use App\Models\PurchaseInvoiceItem;
+use App\Services\CurrentCompany;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -26,6 +27,7 @@ class PurchaseInvoiceItemFactory extends Factory
         $lineTax = (int) round($lineSubtotal * $taxPercent / 100);
 
         return [
+            'company_id' => fn (): ?int => app(CurrentCompany::class)->id(),
             'purchase_invoice_id' => PurchaseInvoice::factory(),
             'product_id' => Product::factory(),
             'product_code' => strtoupper(fake()->bothify('SKU-####')),

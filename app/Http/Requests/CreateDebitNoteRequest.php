@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\DebitNote;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -10,7 +11,7 @@ class CreateDebitNoteRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        return $this->user()?->can('create', DebitNote::class) ?? false;
     }
 
     /**

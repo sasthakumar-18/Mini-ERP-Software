@@ -1,6 +1,6 @@
-# Order Task
+# Mini ERP
 
-Mini ERP for counter sales, purchases, returns, inventory, and reports. The UI is Blade, Tailwind CSS, and jQuery. Money is stored as integer paise. Stock changes only through `StockService`.
+Mini ERP for multi-company counter sales, purchases, returns, inventory, and reports. The UI is Blade, Tailwind CSS, and jQuery. Money is stored as integer paise. Stock changes only through `StockService`. Each company has its own catalog, customers, vendors, documents, and stock.
 
 ## Requirements
 
@@ -68,19 +68,40 @@ QUEUE_CONNECTION=database
 MAIL_MAILER=log
 ```
 
-5. Run migrations and seed products, customers, and vendors:
+5. Run migrations and seed two companies, demo users, and sample catalog and invoices:
 
 ```bash
 php artisan migrate --seed
 ```
 
-6. Serve the app. With Laravel Herd the site is available at `http://order-task.test`. Otherwise:
+To rebuild from scratch:
+
+```bash
+php artisan migrate:fresh --seed
+```
+
+The seeder prints the demo logins. Every demo password is `password`.
+
+6. Serve the app. With Laravel Herd the site is available at `http://mini-erp-software.test`. Otherwise:
 
 ```bash
 php artisan serve
 ```
 
 For local frontend work you can also run `npm run dev`.
+
+## Demo logins
+
+Sign in at `/login`. A user with one company goes straight to the dashboard. A user with two companies chooses a company first. The top bar can switch company later.
+
+| Role | Email | Password | Companies |
+| --- | --- | --- | --- |
+| Admin | `test@example.com` | `password` | Default Company, Northwind Traders |
+| Manager | `manager@example.com` | `password` | Default Company |
+| Cashier | `cashier@example.com` | `password` | Northwind Traders |
+| Unassigned | `unassigned@example.com` | `password` | None |
+
+The unassigned user can sign in, then sees that the account is not assigned to an active company. After a fresh seed, Default Company is id `1` and Northwind Traders is id `2`. Assam Tea 500g (`TEA-500G`) is product id `7` in Default Company and id `27` in Northwind Traders.
 
 ## Queue worker
 
@@ -114,17 +135,84 @@ composer test
 
 ## API documentation
 
-Base URL: `http://order-task.test/api` (or `http://127.0.0.1:8000/api`).
+Base URL: `http://mini-erp-software.test/api` (or `http://127.0.0.1:8000/api`).
 
-Send `Accept: application/json`. Money fields are integer paise (`22100` = ₹221.00). After a fresh `migrate --seed`, Assam Tea 500g (`TEA-500G`) is product id `7`. Invoice numbers, row ids, timestamps, and stock on hand change as the database is used.
+Send `Accept: application/json`. Money fields are integer paise (`22100` = ₹221.00). After a fresh `migrate --seed`, Assam Tea 500g (`TEA-500G`) is product id `7` in Default Company (`X-Company-Id: 1`). Invoice numbers, row ids, timestamps, and stock on hand change as the database is used.
 
-The three assignment endpoints are documented here. The sales screen also uses `GET /api/customers/lookup?email=` and `POST /api/orders/preview`.
+The three assignment endpoints are documented here. The sales screen also uses `GET /api/customers/lookup?email=` and `POST /api/orders/preview`. Those UI calls use the web session, not a Bearer token.
+
+### POST /api/login
+
+Exchanges email and password for a Sanctum token and the user's active companies. Use a company `id` from that list as `X-Company-Id` on later calls.
+
+```http
+POST /api/login
+Accept: application/json
+Content-Type: application/json
+```
+
+```json
+{
+  "email": "test@example.com",
+  "password": "password"
+}
+```
+
+#### Sample success response (200)
+
+```json
+{
+  "token": "1|plainTextTokenFromSanctum",
+  "token_type": "Bearer",
+  "companies": [
+    {
+      "id": 1,
+      "name": "Default Company",
+      "code": "DEFAULT",
+      "role": "admin"
+    },
+    {
+      "id": 2,
+      "name": "Northwind Traders",
+      "code": "NORTH",
+      "role": "admin"
+    }
+  ]
+}
+```
+
+Invalid credentials or an inactive account return 422. Login is rate limited.
+
+### POST /api/logout
+
+Revokes the current token. Send `Authorization: Bearer {token}`.
+
+```http
+POST /api/logout
+Accept: application/json
+Authorization: Bearer 1|plainTextTokenFromSanctum
+```
+
+```json
+{
+  "message": "Logged out."
+}
+```
+
+### Calling the assignment endpoints
+
+Every assignment request needs:
+
+- `Authorization: Bearer {token}` from `POST /api/login`
+- `X-Company-Id: {company id}` for a company the user belongs to
+
+Missing or invalid token: 401. Missing `X-Company-Id`, or a company the user does not belong to: 403. A record that belongs to another company: 404.
 
 ### POST /api/orders
 
-Creates a posted counter sale in one transaction: find or create the customer by email, merge duplicate product lines, check stock, calculate totals, reject underpayment, write the invoice and cash payment, deduct stock, and queue the confirmation job.
+Creates a posted counter sale in the selected company in one transaction: find or create the customer by email, merge duplicate product lines, check stock, calculate totals, reject underpayment, write the invoice and cash payment, deduct stock, and queue the confirmation job.
 
-Optional header: `Idempotency-Key` (max 100 characters). A repeated key returns the same invoice with HTTP 200 and does not deduct stock again. The first successful create returns HTTP 201.
+Optional header: `Idempotency-Key` (max 100 characters). A repeated key in the same company returns the same invoice with HTTP 200 and does not deduct stock again. The first successful create returns HTTP 201.
 
 #### Sample request
 
@@ -132,6 +220,8 @@ Optional header: `Idempotency-Key` (max 100 characters). A repeated key returns 
 POST /api/orders
 Accept: application/json
 Content-Type: application/json
+Authorization: Bearer 1|plainTextTokenFromSanctum
+X-Company-Id: 1
 Idempotency-Key: readme-sample-1
 ```
 
@@ -254,6 +344,8 @@ Unknown email: 404. Invalid email: 422.
 ```http
 GET /api/customers/readme.sample@example.com/orders
 Accept: application/json
+Authorization: Bearer 1|plainTextTokenFromSanctum
+X-Company-Id: 1
 ```
 
 #### Sample success response (200)
@@ -313,8 +405,8 @@ Accept: application/json
     }
   ],
   "links": {
-    "first": "http://order-task.test/api/customers/readme.sample@example.com/orders?page=1",
-    "last": "http://order-task.test/api/customers/readme.sample@example.com/orders?page=1",
+    "first": "http://mini-erp-software.test/api/customers/readme.sample@example.com/orders?page=1",
+    "last": "http://mini-erp-software.test/api/customers/readme.sample@example.com/orders?page=1",
     "prev": null,
     "next": null
   },
@@ -322,7 +414,7 @@ Accept: application/json
     "current_page": 1,
     "from": 1,
     "last_page": 1,
-    "path": "http://order-task.test/api/customers/readme.sample@example.com/orders",
+    "path": "http://mini-erp-software.test/api/customers/readme.sample@example.com/orders",
     "per_page": 15,
     "to": 1,
     "total": 1
@@ -339,11 +431,15 @@ Active products whose stock is at or below the threshold. If `reorder_level` is 
 ```http
 GET /api/products/low-stock
 Accept: application/json
+Authorization: Bearer 1|plainTextTokenFromSanctum
+X-Company-Id: 1
 ```
 
 ```http
 GET /api/products/low-stock?threshold=5
 Accept: application/json
+Authorization: Bearer 1|plainTextTokenFromSanctum
+X-Company-Id: 1
 ```
 
 A negative or non-integer `threshold` returns 422.
@@ -465,16 +561,22 @@ Full column lists are in [`docs/schema.md`](docs/schema.md).
 
 | Table | Role |
 | --- | --- |
-| `products` | Catalog, selling price, tax, `stock_on_hand`, optional `reorder_level`. Soft deleted. `stock_on_hand >= 0`. |
-| `customers` | Counter-sale customers, unique email. Soft deleted. |
-| `vendors` | Purchase vendors. Soft deleted. |
-| `number_sequences` | Per-type, per-year counters for `INV-`, `PUR-`, `CN-`, and `DN-` numbers. Unique `(type, year)`. |
-| `sales_invoices` / `sales_invoice_items` | Sales documents. Line snapshots of code, name, price, and tax. Unique `(sales_invoice_id, product_id)`. |
-| `purchase_invoices` / `purchase_invoice_items` | Purchase documents. Unique vendor bill per vendor. Unique `(purchase_invoice_id, product_id)`. |
-| `credit_notes` / `credit_note_items` | Returns against a posted sales invoice. |
-| `debit_notes` / `debit_note_items` | Returns against a posted purchase invoice. |
-| `payments` | Morph many on sales or purchase invoices. |
-| `stock_movements` | Append-only ledger: `purchase`, `sale`, `credit_note`, `debit_note`, `adjustment`, `reversal`. Stores signed `quantity_change` and `stock_after`. |
+| `users` | Sign-in accounts. `is_active` blocks login when false. Email is unique globally. |
+| `companies` | Tenant records: name, unique `code`, GSTIN, address, phone, email, `is_active`. Soft deleted. |
+| `company_user` | Membership and role (`admin`, `manager`, `cashier`). Unique `(company_id, user_id)`. |
+| `personal_access_tokens` | Sanctum API tokens. |
+| `products` | Per-company catalog, selling price, tax, `stock_on_hand`, optional `reorder_level`. Soft deleted. Unique `(company_id, code)`. `stock_on_hand >= 0`. |
+| `customers` | Per-company counter-sale customers. Unique `(company_id, email)`. Soft deleted. |
+| `vendors` | Per-company purchase vendors. Unique `(company_id, email)`. Soft deleted. |
+| `number_sequences` | Per-company, per-type, per-year counters for `INV-`, `PUR-`, `CN-`, and `DN-` numbers. Unique `(company_id, type, year)`. |
+| `sales_invoices` / `sales_invoice_items` | Sales documents. Line snapshots of code, name, price, and tax. Unique `(company_id, invoice_number)` and `(company_id, idempotency_key)`. |
+| `purchase_invoices` / `purchase_invoice_items` | Purchase documents. Unique vendor bill per vendor in the company. |
+| `credit_notes` / `credit_note_items` | Returns against a posted sales invoice. Unique `(company_id, note_number)`. |
+| `debit_notes` / `debit_note_items` | Returns against a posted purchase invoice. Unique `(company_id, note_number)`. |
+| `payments` | Morph many on sales or purchase invoices. Carries `company_id` and `created_by`. |
+| `stock_movements` | Append-only ledger: `purchase`, `sale`, `credit_note`, `debit_note`, `adjustment`, `reversal`. Stores signed `quantity_change`, `stock_after`, `company_id`, and `created_by`. |
+
+Every business table has `company_id`. Master and document tables also store `created_by` and `updated_by`.
 
 Documents use statuses `draft`, `posted`, and `cancelled`. Posted rows stay on record. Cancel writes a reason and, when stock had moved, opposite `reversal` movements.
 
@@ -482,6 +584,8 @@ Documents use statuses `draft`, `posted`, and `cancelled`. Posted rows stay on r
 
 | Module | What it does |
 | --- | --- |
+| Login and companies | Custom login and logout. Company selection after login when the user has more than one company. Top-bar company switcher. |
+| Companies and users | Admin-only CRUD. Assign companies and a role to each user. Prevent removing the last admin of a company and prevent a user from deactivating their own account. |
 | Dashboard | Today and month sales, month purchases, low-stock count, 7-day sales chart, top 5 products, low-stock panel with Create Purchase, recent invoices. Chart JSON: `/dashboard/charts/sales`, `/dashboard/charts/top-products`. |
 | Products | CRUD, search, stock on hand, low-stock badge. Opening stock is applied through `StockService`. |
 | Customers | CRUD and order history on the customer view. |
@@ -519,16 +623,22 @@ Stock updates lock product rows with `lockForUpdate` in ascending product id ord
 
 Posted sales invoices, purchase invoices, credit notes, and debit notes stay on record. The later action is cancel with a required reason. Cancelling a posted document writes opposite `reversal` stock movements. Draft sales and purchase invoices can be edited. Soft deletes are used for catalog records such as products, customers, and vendors.
 
-### No authentication on the API
+### Per-company uniqueness
 
-The assignment API is open: `POST /api/orders`, customer order history, and low-stock accept requests with no token or session login. The web UI is likewise open. CSRF still applies to browser form posts. Identity, roles, and audit (`created_by`) are left for later.
+Product code, customer email, vendor email, document numbers, vendor bill numbers, and idempotency keys are unique inside one company. Two companies may both stock `TEA-500G` or both have a customer `asha@example.com`. The same code or email twice in one company is rejected. Document numbers such as `INV-2026-0001` start again in each company. Stock is also per company: selling tea in Default Company does not change Northwind Traders stock.
+
+### Role design
+
+Roles live on `company_user`, so the same person can be an admin in one company and a cashier in another. Admin manages companies, users, and assignments, and can use every operational module. Manager runs operations (products, customers, vendors, sales, purchases, notes, inventory, reports) and cannot manage companies or users. Cashier is a counter role: create and view sales invoices, look up customers, view current stock, and use the dashboard. Cashier cannot open purchases, notes, reports, product CRUD, or user management. Records of another company return 404 so one tenant cannot confirm that another tenant's row exists.
+
+### Authentication
+
+The web UI uses session login. After login the user selects a company; middleware checks `company_user` membership and sets the active company. The assignment API uses Sanctum tokens. `POST /api/login` returns the token and companies. Protected calls send `Authorization: Bearer {token}` and `X-Company-Id`. The browser sales screen calls the same API with the session cookie. CSRF still applies to browser form posts. `created_by` and `updated_by` are set from the acting user.
 
 ### Future scope
 
-- Authentication, authorization, and per-user audit fields
 - Recording purchase payments and later customer receipts (counter sales write one cash payment for the grand total)
 - SMTP or another real mail transport instead of the log mailer
 - Cost-based stock valuation (the current report uses selling `unit_price_paise`)
 - Multi-warehouse stock
 - Restoring cancelled or soft-deleted records from the UI
-- Rate limiting and API tokens for the public order endpoints

@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Enums\DocumentStatus;
 use App\Enums\PaymentStatus;
+use App\Models\Concerns\Auditable;
+use App\Models\Concerns\BelongsToCompany;
 use Database\Factories\PurchaseInvoiceFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -25,7 +27,6 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'grand_total_paise',
     'payment_status',
     'notes',
-    'created_by',
     'posted_at',
     'cancelled_at',
     'cancel_reason',
@@ -33,7 +34,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class PurchaseInvoice extends Model
 {
     /** @use HasFactory<PurchaseInvoiceFactory> */
-    use HasFactory, SoftDeletes;
+    use Auditable, BelongsToCompany, HasFactory, SoftDeletes;
 
     /**
      * @return array<string, string>
@@ -73,8 +74,25 @@ class PurchaseInvoice extends Model
         return $this->morphMany(Payment::class, 'payable');
     }
 
-    public function creator(): BelongsTo
+    public function canBeEdited(): bool
     {
-        return $this->belongsTo(User::class, 'created_by');
+        return $this->editBlockedReason() === null;
+    }
+
+    public function editBlockedReason(): ?string
+    {
+        if ($this->status === DocumentStatus::Cancelled) {
+            return 'Cancelled invoices cannot be edited.';
+        }
+
+        if ($this->payment_status === PaymentStatus::Paid) {
+            return 'Paid invoices cannot be edited.';
+        }
+
+        if ($this->payment_status === PaymentStatus::Partial) {
+            return 'Partial invoices cannot be edited.';
+        }
+
+        return null;
     }
 }
