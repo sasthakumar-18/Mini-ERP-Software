@@ -8,6 +8,8 @@ use App\Http\Requests\Api\LookupCustomerRequest;
 use App\Http\Resources\CustomerResource;
 use App\Http\Resources\SalesInvoiceResource;
 use App\Models\Customer;
+use App\Services\PartyStatementService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class CustomerController extends Controller
@@ -34,5 +36,14 @@ class CustomerController extends Controller
             ->paginate();
 
         return SalesInvoiceResource::collection($orders);
+    }
+
+    public function outstanding(CustomerOrdersRequest $request, PartyStatementService $statements): JsonResponse
+    {
+        $customer = Customer::query()
+            ->where('email', $request->validated('email'))
+            ->firstOrFail();
+
+        return response()->json($statements->customerBalances($customer));
     }
 }

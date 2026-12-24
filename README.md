@@ -139,7 +139,7 @@ Base URL: `http://mini-erp-software.test/api` (or `http://127.0.0.1:8000/api`).
 
 Send `Accept: application/json`. Money fields are integer paise (`22100` = ₹221.00). After a fresh `migrate --seed`, Assam Tea 500g (`TEA-500G`) is product id `7` in Default Company (`X-Company-Id: 1`). Invoice numbers, row ids, timestamps, and stock on hand change as the database is used.
 
-The three assignment endpoints are documented here. The sales screen also uses `GET /api/customers/lookup?email=` and `POST /api/orders/preview`. Those UI calls use the web session, not a Bearer token.
+The three assignment endpoints are documented here. The sales screen also uses `GET /api/customers/lookup?email=`, `POST /api/orders/preview`, and `GET /api/customers/{email}/outstanding`. Those UI calls use the web session, not a Bearer token.
 
 ### POST /api/login
 
@@ -568,17 +568,19 @@ Full column lists are in [`docs/schema.md`](docs/schema.md).
 | `products` | Per-company catalog, selling price, tax, `stock_on_hand`, optional `reorder_level`. Soft deleted. Unique `(company_id, code)`. `stock_on_hand >= 0`. |
 | `customers` | Per-company counter-sale customers. Unique `(company_id, email)`. Soft deleted. |
 | `vendors` | Per-company purchase vendors. Unique `(company_id, email)`. Soft deleted. |
-| `number_sequences` | Per-company, per-type, per-year counters for `INV-`, `PUR-`, `CN-`, and `DN-` numbers. Unique `(company_id, type, year)`. |
-| `sales_invoices` / `sales_invoice_items` | Sales documents. Line snapshots of code, name, price, and tax. Unique `(company_id, invoice_number)` and `(company_id, idempotency_key)`. |
-| `purchase_invoices` / `purchase_invoice_items` | Purchase documents. Unique vendor bill per vendor in the company. |
+| `number_sequences` | Per-company, per-type, per-year counters for `INV-`, `PUR-`, `CN-`, `DN-`, `RCT-`, and `PAY-` numbers. Unique `(company_id, type, year)`. |
+| `sales_invoices` / `sales_invoice_items` | Sales documents. Line snapshots of code, name, price, and tax. Stores `paid_paise`, `credited_paise`, `due_date`, and `payment_status`. Unique `(company_id, invoice_number)` and `(company_id, idempotency_key)`. |
+| `purchase_invoices` / `purchase_invoice_items` | Purchase documents. Stores `paid_paise`, `debited_paise`, `due_date`, and `payment_status`. Unique vendor bill per vendor in the company. |
 | `credit_notes` / `credit_note_items` | Returns against a posted sales invoice. Unique `(company_id, note_number)`. |
 | `debit_notes` / `debit_note_items` | Returns against a posted purchase invoice. Unique `(company_id, note_number)`. |
-| `payments` | Morph many on sales or purchase invoices. Carries `company_id` and `created_by`. |
+| `sales_receipts` | Customer receipts. `RCT-` numbers, amount, allocated and unallocated paise, status `posted` or `cancelled`. Unique `(company_id, receipt_number)`. |
+| `purchase_receipts` | Vendor payments. `PAY-` numbers and the same amount, allocation, and status columns as sales receipts. Unique `(company_id, receipt_number)`. |
+| `payments` | Allocation ledger. Morphs to a sales or purchase invoice. Optional morph to a receipt. `reversed_at` marks a cancelled allocation. Counter-sale rows have `receipt_id` NULL. |
 | `stock_movements` | Append-only ledger: `purchase`, `sale`, `credit_note`, `debit_note`, `adjustment`, `reversal`. Stores signed `quantity_change`, `stock_after`, `company_id`, and `created_by`. |
 
 Every business table has `company_id`. Master and document tables also store `created_by` and `updated_by`.
 
-Documents use statuses `draft`, `posted`, and `cancelled`. Posted rows stay on record. Cancel writes a reason and, when stock had moved, opposite `reversal` movements.
+Invoices and notes use statuses `draft`, `posted`, and `cancelled`. Receipts use `posted` and `cancelled`. Posted rows stay on record. Cancel writes a reason and, when stock had moved, opposite `reversal` movements.
 
 ## Module overview
 
@@ -586,18 +588,37 @@ Documents use statuses `draft`, `posted`, and `cancelled`. Posted rows stay on r
 | --- | --- |
 | Login and companies | Custom login and logout. Company selection after login when the user has more than one company. Top-bar company switcher. |
 | Companies and users | Admin-only CRUD. Assign companies and a role to each user. Prevent removing the last admin of a company and prevent a user from deactivating their own account. |
-| Dashboard | Today and month sales, month purchases, low-stock count, 7-day sales chart, top 5 products, low-stock panel with Create Purchase, recent invoices. Chart JSON: `/dashboard/charts/sales`, `/dashboard/charts/top-products`. |
+| Dashboard | Today and month sales, month purchases, low-stock count, total receivable, total payable, overdue invoice count, 7-day sales chart, top 5 products, low-stock panel with Create Purchase, recent invoices. Chart JSON: `/dashboard/charts/sales`, `/dashboard/charts/top-products`. |
 | Products | CRUD, search, stock on hand, low-stock badge. Opening stock is applied through `StockService`. |
-| Customers | CRUD and order history on the customer view. |
-| Vendors | CRUD and purchase history on the vendor view. |
-| Sales invoices | Counter sale from New Sales Invoice (`POST /api/orders`), list, view, draft edit, cancel with reason, print, PDF. |
-| Credit notes | Return against a posted sales invoice. Quantity cannot exceed sold minus already credited on posted notes. Posting adds stock. Numbers use `CN-`. |
-| Purchase invoices | Draft, edit, post (`PUR-` number, stock in), cancel, print, PDF. |
-| Debit notes | Return against a posted purchase invoice. Posting deducts stock and cannot take stock below zero. Numbers use `DN-`. |
+| Customers | CRUD, order history, outstanding, advance, running statement, and CSV export on the customer view. |
+| Vendors | CRUD, purchase history, outstanding, advance, running statement, and CSV export on the vendor view. |
+| Sales invoices | Counter sale from New Sales Invoice (`POST /api/orders`), list, view with balance and payment history, draft edit, cancel with reason, print, PDF. Receive Payment opens a sales receipt with the customer and invoice preselected. |
+| Credit notes | Return against a posted sales invoice. Quantity cannot exceed sold minus already credited on posted notes. Posting adds stock and reduces the invoice balance. Numbers use `CN-`. |
+| Sales receipts | Record money received from a customer, allocate it to unpaid posted invoices, keep any remainder as advance, allocate advance later, cancel with reason, print, PDF. Numbers use `RCT-`. |
+| Purchase invoices | Draft, edit, post (`PUR-` number, stock in), cancel, print, PDF. View shows balance and payment history. Make Payment opens a purchase receipt with the vendor and invoice preselected. |
+| Debit notes | Return against a posted purchase invoice. Posting deducts stock, cannot take stock below zero, and reduces the invoice balance. Numbers use `DN-`. |
+| Purchase receipts | Record money paid to a vendor, allocate it to unpaid posted invoices, keep any remainder as advance, allocate advance later, cancel with reason, print, PDF. Numbers use `PAY-`. |
 | Inventory | Current stock with low-stock filter, stock ledger filterable by product, date, and type, manual adjustment with signed quantity and required reason. |
-| Reports | Sales, purchases, stock valuation (`stock_on_hand * unit_price_paise`), customer outstanding, vendor outstanding. Each report has filters, totals, and CSV export. |
+| Reports | Sales, purchases, stock valuation (`stock_on_hand * unit_price_paise`), customer outstanding, vendor outstanding, and ageing (0–30, 31–60, 61–90, over 90 days). Each report has filters, totals, and CSV export. |
 
-Business logic lives in services (`OrderService`, `StockService`, `InvoiceCalculator`, `DocumentNumberService`, and the document services). Controllers validate with Form Requests and return API Resources or Blade views.
+Business logic lives in services (`OrderService`, `StockService`, `InvoiceCalculator`, `DocumentNumberService`, `ReceiptService`, `InvoiceBalanceService`, `PartyStatementService`, and the document services). Controllers validate with Form Requests and return API Resources or Blade views.
+
+## Receipt routes
+
+Sales receipts:
+
+- `GET /sales/receipts` list
+- `GET /sales/receipts/create` add form; optional `customer_id` and `invoice_id`
+- `GET /sales/receipts/customers/{customer}/open-invoices` unpaid posted invoices
+- `POST /sales/receipts` create and allocate
+- `GET /sales/receipts/{salesReceipt}` view
+- `GET /sales/receipts/{salesReceipt}/allocate` and `POST /sales/receipts/{salesReceipt}/allocate` apply advance
+- `POST /sales/receipts/{salesReceipt}/cancel` cancel with reason
+- `GET /sales/receipts/{salesReceipt}/print` and `GET /sales/receipts/{salesReceipt}/pdf`
+
+Purchase receipts use the same pattern under `/purchases/receipts`, with `vendor_id` and `GET /purchases/receipts/vendors/{vendor}/open-invoices`.
+
+Related routes: `GET /customers/{customer}/statement`, `GET /vendors/{vendor}/statement`, `GET /api/customers/{email}/outstanding`, `GET /purchases/invoices/vendors/{vendor}/outstanding`, `GET /reports/ageing`, `GET /reports/ageing/export`.
 
 ## Assumptions and Trade-offs
 
@@ -617,11 +638,17 @@ All money columns are integers named `*_paise`. Calculations use integer arithme
 
 ### Locking strategy
 
-Stock updates lock product rows with `lockForUpdate` in ascending product id order, then update `stock_on_hand` and append a `stock_movements` row, all inside the caller’s transaction. Document numbers lock the matching `number_sequences` row in the same transaction as the document insert. Sales, purchases, credit notes, debit notes, cancels, and adjustments share this path so concurrent posts cannot oversell or skip a number.
+Stock updates lock product rows with `lockForUpdate` in ascending product id order, then update `stock_on_hand` and append a `stock_movements` row, all inside the caller’s transaction. Document numbers lock the matching `number_sequences` row in the same transaction as the document insert. Receipt allocation locks invoice rows with `lockForUpdate` in ascending id order and rechecks each balance inside the transaction. Sales, purchases, credit notes, debit notes, receipts, cancels, and adjustments share this path so concurrent posts cannot oversell, skip a number, or overpay an invoice.
+
+### Invoice balance and receipt advances
+
+Sales invoice balance is `grand_total_paise - credited_paise - paid_paise`. Purchase invoice balance is `grand_total_paise - debited_paise - paid_paise`. The stored balance never goes below zero. `paid_paise` is the sum of active payments for that invoice.
+
+A receipt can be larger than the invoices it settles. Each allocation must fit the invoice balance, and the allocated total must fit the receipt amount. The remainder is stored as `unallocated_paise` and treated as an advance for that customer or vendor. Allocate Advance later applies that remainder to posted invoices that still have a balance. Cancelling a receipt reverses its allocations and restores invoice balances; unused advance is cancelled with the receipt.
 
 ### Posted documents are never hard deleted
 
-Posted sales invoices, purchase invoices, credit notes, and debit notes stay on record. The later action is cancel with a required reason. Cancelling a posted document writes opposite `reversal` stock movements. Draft sales and purchase invoices can be edited. Soft deletes are used for catalog records such as products, customers, and vendors.
+Posted sales invoices, purchase invoices, credit notes, debit notes, and receipts stay on record. The later action is cancel with a required reason. Cancelling a posted invoice or note writes opposite `reversal` stock movements. An invoice with active payments cannot be cancelled until those receipts are cancelled. Cancelling a receipt sets `reversed_at` on its payment rows and recalculates invoice balances. Draft sales and purchase invoices can be edited. Soft deletes are used for catalog records such as products, customers, and vendors.
 
 ### Per-company uniqueness
 
@@ -629,7 +656,7 @@ Product code, customer email, vendor email, document numbers, vendor bill number
 
 ### Role design
 
-Roles live on `company_user`, so the same person can be an admin in one company and a cashier in another. Admin manages companies, users, and assignments, and can use every operational module. Manager runs operations (products, customers, vendors, sales, purchases, notes, inventory, reports) and cannot manage companies or users. Cashier is a counter role: create and view sales invoices, look up customers, view current stock, and use the dashboard. Cashier cannot open purchases, notes, reports, product CRUD, or user management. Records of another company return 404 so one tenant cannot confirm that another tenant's row exists.
+Roles live on `company_user`, so the same person can be an admin in one company and a cashier in another. Admin manages companies, users, and assignments, and can use every operational module. Manager runs operations (products, customers, vendors, sales, purchases, notes, receipts, inventory, reports) and cannot manage companies or users. Cashier is a counter role: create and view sales invoices, look up customers, view current stock, and use the dashboard. Cashier cannot open purchases, notes, receipts, reports, product CRUD, or user management. Records of another company return 404 so one tenant cannot confirm that another tenant's row exists.
 
 ### Authentication
 
@@ -637,7 +664,6 @@ The web UI uses session login. After login the user selects a company; middlewar
 
 ### Future scope
 
-- Recording purchase payments and later customer receipts (counter sales write one cash payment for the grand total)
 - SMTP or another real mail transport instead of the log mailer
 - Cost-based stock valuation (the current report uses selling `unit_price_paise`)
 - Multi-warehouse stock

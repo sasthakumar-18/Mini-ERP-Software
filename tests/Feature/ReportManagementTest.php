@@ -26,7 +26,8 @@ class ReportManagementTest extends TestCase
             ->assertSee('Purchases by date range')
             ->assertSee('Stock valuation')
             ->assertSee('Customer outstanding')
-            ->assertSee('Vendor outstanding');
+            ->assertSee('Vendor outstanding')
+            ->assertSee('Ageing');
     }
 
     public function test_sales_report_filters_posted_invoices_by_date_range_and_shows_totals(): void
@@ -206,6 +207,8 @@ class ReportManagementTest extends TestCase
             'invoice_number' => 'INV-2026-4201',
             'grand_total_paise' => 20000,
             'amount_received_paise' => 5000,
+            'paid_paise' => 5000,
+            'credited_paise' => 3000,
             'payment_status' => PaymentStatus::Partial,
         ]);
         Payment::factory()->create([
@@ -222,6 +225,7 @@ class ReportManagementTest extends TestCase
             'invoice_number' => 'INV-2026-4202',
             'grand_total_paise' => 15000,
             'amount_received_paise' => 15000,
+            'paid_paise' => 15000,
             'payment_status' => PaymentStatus::Paid,
         ]);
 
@@ -239,6 +243,7 @@ class ReportManagementTest extends TestCase
         SalesInvoice::factory()->posted()->for($customer)->create([
             'grand_total_paise' => 20000,
             'amount_received_paise' => 0,
+            'paid_paise' => 0,
             'payment_status' => PaymentStatus::Unpaid,
         ]);
 
@@ -263,6 +268,8 @@ class ReportManagementTest extends TestCase
         $invoice = PurchaseInvoice::factory()->posted()->for($vendor)->create([
             'invoice_number' => 'PUR-2026-4201',
             'grand_total_paise' => 30000,
+            'paid_paise' => 10000,
+            'debited_paise' => 5000,
             'payment_status' => PaymentStatus::Partial,
         ]);
         Payment::factory()->create([

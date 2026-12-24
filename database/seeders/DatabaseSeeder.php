@@ -34,6 +34,7 @@ class DatabaseSeeder extends Seeder
                 CustomerSeeder::class,
                 VendorSeeder::class,
                 InvoiceSeeder::class,
+                ReceiptSeeder::class,
             ]);
         });
 

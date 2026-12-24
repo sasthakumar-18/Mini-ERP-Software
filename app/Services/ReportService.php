@@ -9,6 +9,7 @@ use App\Models\PurchaseInvoice;
 use App\Models\SalesInvoice;
 use App\Models\Vendor;
 use App\Support\Money;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -16,6 +17,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReportService
 {
+    public function __construct(private InvoiceBalanceService $balances) {}
+
     /**
      * @param  array<string, mixed>  $filters
      * @return array{
@@ -287,6 +290,70 @@ class ReportService
     }
 
     /**
+     * @param  array<string, mixed>  $filters
+     * @return array{
+     *     rows: Collection<int, array<string, mixed>>,
+     *     totals: array{
+     *         count: int,
+     *         days_0_30_paise: int,
+     *         days_31_60_paise: int,
+     *         days_61_90_paise: int,
+     *         days_over_90_paise: int,
+     *         outstanding_paise: int
+     *     }
+     * }
+     */
+    public function ageing(array $filters): array
+    {
+        $rows = $this->ageingRows($filters);
+
+        return [
+            'rows' => $rows,
+            'totals' => $this->ageingTotals($rows),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     */
+    public function exportAgeing(array $filters): StreamedResponse
+    {
+        $rows = $this->ageingRows($filters);
+        $totals = $this->ageingTotals($rows);
+        $side = (string) ($filters['side'] ?? 'receivable');
+        $partyLabel = $side === 'payable' ? 'Vendor' : 'Customer';
+
+        return $this->csvDownload('ageing-report.csv', [
+            $partyLabel,
+            'Email',
+            'Invoices',
+            '0 to 30',
+            '31 to 60',
+            '61 to 90',
+            'Over 90',
+            'Outstanding',
+        ], $rows->map(fn (array $row): array => [
+            $row['name'],
+            $row['email'],
+            $row['invoice_count'],
+            $this->csvMoney($row['days_0_30_paise']),
+            $this->csvMoney($row['days_31_60_paise']),
+            $this->csvMoney($row['days_61_90_paise']),
+            $this->csvMoney($row['days_over_90_paise']),
+            $this->csvMoney($row['outstanding_paise']),
+        ]), [
+            'Totals',
+            $totals['count'].' '.$partyLabel.'s',
+            '',
+            $this->csvMoney($totals['days_0_30_paise']),
+            $this->csvMoney($totals['days_31_60_paise']),
+            $this->csvMoney($totals['days_61_90_paise']),
+            $this->csvMoney($totals['days_over_90_paise']),
+            $this->csvMoney($totals['outstanding_paise']),
+        ]);
+    }
+
+    /**
      * @return Collection<int, Customer>
      */
     public function customers(): Collection
@@ -459,10 +526,6 @@ class ReportService
 
         $invoices = SalesInvoice::query()
             ->with(['customer' => fn ($query) => $query->withTrashed()])
-            ->withSum('payments as paid_paise', 'amount_paise')
-            ->withSum([
-                'creditNotes as credited_paise' => fn ($query) => $query->where('status', DocumentStatus::Posted),
-            ], 'total_paise')
             ->where('status', DocumentStatus::Posted)
             ->when($filters['customer_id'] ?? null, fn (Builder $query, int|string $customerId) => $query->where('customer_id', $customerId))
             ->when($search !== '', function (Builder $query) use ($search): void {
@@ -489,12 +552,12 @@ class ReportService
                 $outstanding = 0;
 
                 foreach ($customerInvoices as $invoice) {
-                    $invoicePaid = $this->salesPaidPaise($invoice);
-                    $invoiceCredited = (int) ($invoice->credited_paise ?? 0);
+                    $invoicePaid = (int) $invoice->paid_paise;
+                    $invoiceCredited = (int) $invoice->credited_paise;
                     $invoiced += $invoice->grand_total_paise;
                     $paid += $invoicePaid;
                     $credited += $invoiceCredited;
-                    $outstanding += max(0, $invoice->grand_total_paise - $invoicePaid - $invoiceCredited);
+                    $outstanding += $invoice->balance_paise;
                 }
 
                 return [
@@ -527,10 +590,6 @@ class ReportService
 
         $invoices = PurchaseInvoice::query()
             ->with(['vendor' => fn ($query) => $query->withTrashed()])
-            ->withSum('payments as paid_paise', 'amount_paise')
-            ->withSum([
-                'debitNotes as debited_paise' => fn ($query) => $query->where('status', DocumentStatus::Posted),
-            ], 'total_paise')
             ->where('status', DocumentStatus::Posted)
             ->when($filters['vendor_id'] ?? null, fn (Builder $query, int|string $vendorId) => $query->where('vendor_id', $vendorId))
             ->when($search !== '', function (Builder $query) use ($search): void {
@@ -557,12 +616,12 @@ class ReportService
                 $outstanding = 0;
 
                 foreach ($vendorInvoices as $invoice) {
-                    $invoicePaid = min((int) ($invoice->paid_paise ?? 0), $invoice->grand_total_paise);
-                    $invoiceDebited = (int) ($invoice->debited_paise ?? 0);
+                    $invoicePaid = (int) $invoice->paid_paise;
+                    $invoiceDebited = (int) $invoice->debited_paise;
                     $invoiced += $invoice->grand_total_paise;
                     $paid += $invoicePaid;
                     $debited += $invoiceDebited;
-                    $outstanding += max(0, $invoice->grand_total_paise - $invoicePaid - $invoiceDebited);
+                    $outstanding += $invoice->balance_paise;
                 }
 
                 return [
@@ -599,15 +658,150 @@ class ReportService
         ];
     }
 
-    private function salesPaidPaise(SalesInvoice $invoice): int
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function ageingRows(array $filters): Collection
     {
-        $paid = (int) ($invoice->paid_paise ?? 0);
+        $side = (string) ($filters['side'] ?? 'receivable');
+        $search = (string) ($filters['q'] ?? '');
+        $asOf = now();
 
-        if ($paid > 0) {
-            return min($paid, $invoice->grand_total_paise);
+        if ($side === 'payable') {
+            $invoices = PurchaseInvoice::query()
+                ->with(['vendor' => fn ($query) => $query->withTrashed()])
+                ->where('status', DocumentStatus::Posted)
+                ->when($filters['vendor_id'] ?? null, fn (Builder $query, int|string $vendorId) => $query->where('vendor_id', $vendorId))
+                ->when($search !== '', function (Builder $query) use ($search): void {
+                    $query->whereHas('vendor', function (Builder $query) use ($search): void {
+                        $query->withTrashed()
+                            ->where(function (Builder $query) use ($search): void {
+                                $query->where('name', 'like', '%'.$search.'%')
+                                    ->orWhere('email', 'like', '%'.$search.'%');
+                            });
+                    });
+                })
+                ->orderBy('vendor_id')
+                ->orderBy('id')
+                ->get()
+                ->filter(fn (PurchaseInvoice $invoice): bool => $invoice->balance_paise > 0);
+
+            return $invoices
+                ->groupBy('vendor_id')
+                ->map(function (Collection $vendorInvoices) use ($asOf): array {
+                    /** @var PurchaseInvoice $first */
+                    $first = $vendorInvoices->first();
+
+                    return $this->ageingPartyRow(
+                        $first->vendor_id,
+                        $first->vendor?->name ?? 'Unknown vendor',
+                        $first->vendor?->email ?? '',
+                        $vendorInvoices,
+                        $asOf,
+                    );
+                })
+                ->sortBy([
+                    ['name', 'asc'],
+                    ['id', 'asc'],
+                ])
+                ->values();
         }
 
-        return min((int) $invoice->amount_received_paise, $invoice->grand_total_paise);
+        $invoices = SalesInvoice::query()
+            ->with(['customer' => fn ($query) => $query->withTrashed()])
+            ->where('status', DocumentStatus::Posted)
+            ->when($filters['customer_id'] ?? null, fn (Builder $query, int|string $customerId) => $query->where('customer_id', $customerId))
+            ->when($search !== '', function (Builder $query) use ($search): void {
+                $query->whereHas('customer', function (Builder $query) use ($search): void {
+                    $query->withTrashed()
+                        ->where(function (Builder $query) use ($search): void {
+                            $query->where('name', 'like', '%'.$search.'%')
+                                ->orWhere('email', 'like', '%'.$search.'%');
+                        });
+                });
+            })
+            ->orderBy('customer_id')
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (SalesInvoice $invoice): bool => $invoice->balance_paise > 0);
+
+        return $invoices
+            ->groupBy('customer_id')
+            ->map(function (Collection $customerInvoices) use ($asOf): array {
+                /** @var SalesInvoice $first */
+                $first = $customerInvoices->first();
+
+                return $this->ageingPartyRow(
+                    $first->customer_id,
+                    $first->customer?->name ?? 'Unknown customer',
+                    $first->customer?->email ?? '',
+                    $customerInvoices,
+                    $asOf,
+                );
+            })
+            ->sortBy([
+                ['name', 'asc'],
+                ['id', 'asc'],
+            ])
+            ->values();
+    }
+
+    /**
+     * @param  Collection<int, SalesInvoice|PurchaseInvoice>  $invoices
+     * @return array<string, mixed>
+     */
+    private function ageingPartyRow(
+        int $id,
+        string $name,
+        string $email,
+        Collection $invoices,
+        CarbonInterface $asOf,
+    ): array {
+        $row = [
+            'id' => $id,
+            'name' => $name,
+            'email' => $email,
+            'invoice_count' => $invoices->count(),
+            'days_0_30_paise' => 0,
+            'days_31_60_paise' => 0,
+            'days_61_90_paise' => 0,
+            'days_over_90_paise' => 0,
+            'outstanding_paise' => 0,
+        ];
+
+        foreach ($invoices as $invoice) {
+            $bucket = $this->balances->ageingBucket(
+                $this->balances->ageingDays($invoice->due_date, $invoice->invoice_date, $asOf),
+            );
+            $row[$bucket.'_paise'] += $invoice->balance_paise;
+            $row['outstanding_paise'] += $invoice->balance_paise;
+        }
+
+        return $row;
+    }
+
+    /**
+     * @param  Collection<int, array<string, mixed>>  $rows
+     * @return array{
+     *     count: int,
+     *     days_0_30_paise: int,
+     *     days_31_60_paise: int,
+     *     days_61_90_paise: int,
+     *     days_over_90_paise: int,
+     *     outstanding_paise: int
+     * }
+     */
+    private function ageingTotals(Collection $rows): array
+    {
+        return [
+            'count' => $rows->count(),
+            'days_0_30_paise' => (int) $rows->sum('days_0_30_paise'),
+            'days_31_60_paise' => (int) $rows->sum('days_31_60_paise'),
+            'days_61_90_paise' => (int) $rows->sum('days_61_90_paise'),
+            'days_over_90_paise' => (int) $rows->sum('days_over_90_paise'),
+            'outstanding_paise' => (int) $rows->sum('outstanding_paise'),
+        ];
     }
 
     /**

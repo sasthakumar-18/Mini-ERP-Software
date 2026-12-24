@@ -97,7 +97,7 @@ class SalesInvoiceController extends Controller
         $salesInvoice->load([
             'customer' => fn ($query) => $query->withTrashed(),
             'items',
-            'payments',
+            'payments' => fn ($query) => $query->with('receipt')->latest('paid_at')->orderByDesc('id'),
             'creator',
             'updater',
             'creditNotes' => fn ($query) => $query->latest('note_date')->orderByDesc('id'),

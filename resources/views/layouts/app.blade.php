@@ -29,7 +29,9 @@
                         ['label' => 'Vendors', 'route' => 'vendors.index', 'active' => 'vendors.*', 'visible' => $canManageOperations ?? false],
                         ['label' => 'Sales', 'route' => 'sales.invoices.index', 'active' => 'sales.invoices.*', 'visible' => $canSell ?? false],
                         ['label' => 'Credit notes', 'route' => 'sales.credit-notes.index', 'active' => 'sales.credit-notes.*', 'visible' => $canManageOperations ?? false],
-                        ['label' => 'Purchase', 'route' => 'purchases.invoices.index', 'active' => 'purchases.*', 'visible' => $canManageOperations ?? false],
+                        ['label' => 'Sales receipts', 'route' => 'sales.receipts.index', 'active' => 'sales.receipts.*', 'visible' => $canManageOperations ?? false],
+                        ['label' => 'Purchase', 'route' => 'purchases.invoices.index', 'active' => ['purchases.invoices.*', 'purchases.debit-notes.*'], 'visible' => $canManageOperations ?? false],
+                        ['label' => 'Purchase receipts', 'route' => 'purchases.receipts.index', 'active' => 'purchases.receipts.*', 'visible' => $canManageOperations ?? false],
                         ['label' => 'Inventory', 'route' => 'inventory.index', 'active' => 'inventory.*', 'visible' => $canSell ?? false],
                         ['label' => 'Reports', 'route' => 'reports.index', 'active' => 'reports.*', 'visible' => $canManageOperations ?? false],
                         ['label' => 'Companies', 'route' => 'companies.index', 'active' => 'companies.*', 'visible' => $canManageCompaniesAndUsers ?? false],
@@ -40,7 +42,7 @@
                 @foreach ($navItems as $item)
                     @continue(! $item['visible'])
                     @php
-                        $active = request()->routeIs($item['active']);
+                        $active = request()->routeIs(...(array) $item['active']);
                     @endphp
                     <a
                         href="{{ route($item['route']) }}"

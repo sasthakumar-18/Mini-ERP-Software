@@ -14,6 +14,7 @@
         class="flex flex-col gap-4"
         data-live-totals="1"
         data-can-edit-rate="1"
+        data-outstanding-url="{{ url('/purchases/invoices/vendors') }}"
     >
         @csrf
         <x-card>
@@ -65,6 +66,13 @@
                 </x-field>
             </div>
         </x-card>
+
+        <x-summary-card title="Ledger Outstanding">
+            <x-slot:aside>
+                <p id="ledger-outstanding" class="text-lg font-semibold text-slate-900">₹0.00</p>
+            </x-slot:aside>
+            <p id="ledger-outstanding-status" class="text-sm text-slate-500">{{ old('vendor_id') ? 'Loading outstanding…' : 'Select a vendor to load the outstanding balance.' }}</p>
+        </x-summary-card>
 
         <x-card title="Products">
             @include('partials.line-items', [

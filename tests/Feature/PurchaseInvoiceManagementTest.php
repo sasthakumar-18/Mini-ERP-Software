@@ -6,9 +6,11 @@ use App\Enums\DocumentStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\StockMovementType;
 use App\Jobs\SendOrderConfirmation;
+use App\Models\Payment;
 use App\Models\Product;
 use App\Models\PurchaseInvoice;
 use App\Models\PurchaseInvoiceItem;
+use App\Models\PurchaseReceipt;
 use App\Models\StockMovement;
 use App\Models\Vendor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -87,6 +89,7 @@ class PurchaseInvoiceManagementTest extends TestCase
             ->assertSee('Add Line Item')
             ->assertSee('Unit cost')
             ->assertSee('Order Summary')
+            ->assertSee('Ledger Outstanding')
             ->assertSee('Close')
             ->assertSee(route('purchases.invoices.index'), false)
             ->assertSee('Nilgiri Supplies')
@@ -461,6 +464,64 @@ class PurchaseInvoiceManagementTest extends TestCase
         $this->assertStringContainsString('Nilgiri Traders', $html);
         $this->assertStringContainsString('12 Market Road, Coimbatore', $html);
         $this->assertStringContainsString('GSTIN: 33AAAAA0000A1Z5', $html);
+    }
+
+    public function test_invoice_view_shows_settlement_totals_and_payment_history(): void
+    {
+        $vendor = Vendor::factory()->create();
+        $invoice = PurchaseInvoice::factory()->posted()->for($vendor)->create([
+            'invoice_number' => 'PUR-2026-0302',
+            'grand_total_paise' => 30000,
+            'paid_paise' => 10000,
+            'debited_paise' => 5000,
+            'payment_status' => PaymentStatus::Partial,
+        ]);
+        PurchaseInvoiceItem::factory()->for($invoice)->create();
+        $receipt = PurchaseReceipt::factory()->for($vendor)->create([
+            'receipt_number' => 'PAY-2026-0302',
+            'amount_paise' => 10000,
+        ]);
+        Payment::factory()->create([
+            'payable_type' => PurchaseInvoice::class,
+            'payable_id' => $invoice->id,
+            'receipt_type' => PurchaseReceipt::class,
+            'receipt_id' => $receipt->id,
+            'amount_paise' => 10000,
+        ]);
+
+        $this->get(route('purchases.invoices.show', $invoice))
+            ->assertOk()
+            ->assertSee('Total')
+            ->assertSee('₹300.00')
+            ->assertSee('Debited')
+            ->assertSee('₹50.00')
+            ->assertSee('Paid')
+            ->assertSee('₹100.00')
+            ->assertSee('Balance')
+            ->assertSee('₹150.00')
+            ->assertSee('Payment history')
+            ->assertSee('PAY-2026-0302')
+            ->assertSee(route('purchases.receipts.show', $receipt), false);
+    }
+
+    public function test_invoice_list_shows_make_payment_for_a_posted_invoice_with_a_balance(): void
+    {
+        $vendor = Vendor::factory()->create();
+        $invoice = PurchaseInvoice::factory()->posted()->for($vendor)->create([
+            'invoice_number' => 'PUR-2026-0608',
+            'invoice_date' => '2026-12-10',
+            'payment_status' => PaymentStatus::Unpaid,
+        ]);
+
+        $this->travelTo('2026-12-23 10:00:00');
+
+        $this->get(route('purchases.invoices.index'))
+            ->assertOk()
+            ->assertSee('Make Payment')
+            ->assertSee(e(route('purchases.receipts.create', [
+                'vendor_id' => $vendor->id,
+                'invoice_id' => $invoice->id,
+            ])), false);
     }
 
     public function test_invoice_list_shows_edit_for_an_unpaid_posted_invoice(): void

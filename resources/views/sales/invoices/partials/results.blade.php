@@ -96,6 +96,11 @@
                         @can('create', \App\Models\CreditNote::class)
                             <x-action-menu.item :href="route('sales.credit-notes.create', ['sales_invoice_id' => $invoice->id])" icon="credit-note">Create Credit Note</x-action-menu.item>
                         @endcan
+                        @if ($invoice->balance_paise > 0)
+                            @can('create', \App\Models\SalesReceipt::class)
+                                <x-action-menu.item :href="route('sales.receipts.create', ['customer_id' => $invoice->customer_id, 'invoice_id' => $invoice->id])" icon="payment">Receive Payment</x-action-menu.item>
+                            @endcan
+                        @endif
                         @can('cancel', $invoice)
                             <x-action-menu.divider />
                             <x-action-menu.item

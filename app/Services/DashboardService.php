@@ -13,12 +13,17 @@ use Illuminate\Support\Carbon;
 
 class DashboardService
 {
+    public function __construct(private PartyStatementService $statements) {}
+
     /**
      * @return array{
      *     today_sales_paise: int,
      *     month_sales_paise: int,
      *     month_purchases_paise: int,
-     *     low_stock_count: int
+     *     low_stock_count: int,
+     *     total_receivable_paise: int,
+     *     total_payable_paise: int,
+     *     overdue_count: int
      * }
      */
     public function summary(): array
@@ -33,6 +38,9 @@ class DashboardService
             'month_sales_paise' => $this->postedSalesTotal($monthStart, $monthEnd),
             'month_purchases_paise' => $this->postedPurchasesTotal($monthStart, $monthEnd),
             'low_stock_count' => Product::query()->lowStock($threshold)->count(),
+            'total_receivable_paise' => $this->statements->salesOutstandingPaise(),
+            'total_payable_paise' => $this->statements->purchaseOutstandingPaise(),
+            'overdue_count' => $this->overdueInvoiceCount($today),
         ];
     }
 
@@ -145,6 +153,25 @@ class DashboardService
             ->whereDate('invoice_date', '>=', $fromDate)
             ->whereDate('invoice_date', '<=', $toDate)
             ->sum('grand_total_paise');
+    }
+
+    private function overdueInvoiceCount(string $today): int
+    {
+        $sales = SalesInvoice::query()
+            ->where('status', DocumentStatus::Posted)
+            ->whereNotNull('due_date')
+            ->whereDate('due_date', '<', $today)
+            ->whereRaw('grand_total_paise - credited_paise - paid_paise > 0')
+            ->count();
+
+        $purchases = PurchaseInvoice::query()
+            ->where('status', DocumentStatus::Posted)
+            ->whereNotNull('due_date')
+            ->whereDate('due_date', '<', $today)
+            ->whereRaw('grand_total_paise - debited_paise - paid_paise > 0')
+            ->count();
+
+        return $sales + $purchases;
     }
 
     private function dateKey(mixed $value): string

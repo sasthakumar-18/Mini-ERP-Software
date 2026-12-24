@@ -103,7 +103,15 @@
             <dt class="text-slate-500">Balance returned</dt>
             <dd class="text-right"><x-money :paise="$invoice->balance_returned_paise" /></dd>
         </dl>
+
+        @include('partials.invoice-settlement', [
+            'invoice' => $invoice,
+            'settledLabel' => 'Credited',
+            'settledPaise' => $invoice->credited_paise,
+        ])
     </x-card>
+
+    @include('partials.payment-history', ['invoice' => $invoice])
 
     <x-card title="Credit notes">
         <x-table>

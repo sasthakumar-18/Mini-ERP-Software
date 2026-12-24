@@ -26,4 +26,9 @@ class Customer extends Model
     {
         return $this->hasMany(CreditNote::class);
     }
+
+    public function salesReceipts(): HasMany
+    {
+        return $this->hasMany(SalesReceipt::class);
+    }
 }

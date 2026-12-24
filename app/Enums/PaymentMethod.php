@@ -8,4 +8,5 @@ enum PaymentMethod: string
     case Upi = 'upi';
     case Card = 'card';
     case Bank = 'bank';
+    case Cheque = 'cheque';
 }

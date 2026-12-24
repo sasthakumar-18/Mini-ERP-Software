@@ -84,6 +84,9 @@ class VendorCrudTest extends TestCase
 
         $response->assertOk()
             ->assertSee('Purchase history')
+            ->assertSee('Outstanding')
+            ->assertSee('Advance')
+            ->assertSee('Statement')
             ->assertSee('PUR-2026-0001')
             ->assertSee('PUR-2026-0002')
             ->assertSee('Created by')

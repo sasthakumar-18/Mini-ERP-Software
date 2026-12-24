@@ -1,4 +1,4 @@
-import { bindSearchResultsKeyboard, escapeHtml, initLineItems } from './line-items';
+import { bindSearchResultsKeyboard, escapeHtml, formatPaise, initLineItems } from './line-items';
 
 function vendors() {
     const raw = document.getElementById('invoice-vendors')?.textContent || '[]';
@@ -45,6 +45,43 @@ function selectVendor(id, name) {
     $('#vendor_search').val(name);
     $('#vendor_id').val(id);
     $('#vendor-search-results').addClass('hidden').empty();
+    loadVendorOutstanding(id);
+}
+
+function setVendorOutstanding(amountPaise, message) {
+    $('#ledger-outstanding').text(formatPaise(amountPaise));
+    $('#ledger-outstanding-status').text(message);
+}
+
+function loadVendorOutstanding(vendorId) {
+    const outstandingUrl = String($('#purchase-invoice-form, #purchase-invoice-edit-form').first().data('outstanding-url') || '');
+
+    if (!vendorId) {
+        setVendorOutstanding(0, 'Select a vendor to load the outstanding balance.');
+
+        return;
+    }
+
+    if (!outstandingUrl) {
+        return;
+    }
+
+    setVendorOutstanding(0, 'Loading outstanding…');
+
+    $.get(`${outstandingUrl}/${encodeURIComponent(vendorId)}/outstanding`)
+        .done((response) => {
+            const outstanding = Number(response.outstanding_paise) || 0;
+
+            setVendorOutstanding(
+                outstanding,
+                outstanding > 0
+                    ? 'Posted invoices still unpaid or partially paid.'
+                    : 'No outstanding balance for this vendor.',
+            );
+        })
+        .fail(() => {
+            setVendorOutstanding(0, 'Outstanding balance could not be loaded.');
+        });
 }
 
 export function initPurchaseInvoice() {
@@ -68,6 +105,8 @@ export function initPurchaseInvoice() {
         return;
     }
 
+    loadVendorOutstanding($('#vendor_id').val());
+
     $('#vendor_search').on('focus click', function () {
         renderVendorResults('');
     });
@@ -75,6 +114,7 @@ export function initPurchaseInvoice() {
     $('#vendor_search').on('input', function () {
         $('#vendor_id').val('');
         renderVendorResults($(this).val());
+        loadVendorOutstanding('');
     });
 
     $('#vendor-search-results').on('click', '[data-vendor-id]', function () {

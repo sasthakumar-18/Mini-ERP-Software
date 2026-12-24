@@ -22,6 +22,7 @@ class PurchaseInvoiceService
         private InvoiceCalculator $calculator,
         private StockService $stock,
         private DocumentNumberService $numbers,
+        private InvoiceBalanceService $balances,
     ) {}
 
     /**
@@ -165,6 +166,10 @@ class PurchaseInvoiceService
 
             if ($locked->status === DocumentStatus::Cancelled) {
                 throw new InvalidInvoiceStateException('This invoice is already cancelled.');
+            }
+
+            if ($this->balances->purchaseInvoiceHasActivePayments($locked)) {
+                throw new InvalidInvoiceStateException('This invoice has active payments and cannot be cancelled until those payments are reversed.');
             }
 
             if ($locked->status === DocumentStatus::Posted) {

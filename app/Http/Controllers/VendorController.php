@@ -6,10 +6,12 @@ use App\Http\Requests\IndexVendorRequest;
 use App\Http\Requests\StoreVendorRequest;
 use App\Http\Requests\UpdateVendorRequest;
 use App\Models\Vendor;
+use App\Services\PartyStatementService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class VendorController extends Controller
 {
@@ -69,7 +71,7 @@ class VendorController extends Controller
         );
     }
 
-    public function show(Vendor $vendor): View
+    public function show(Vendor $vendor, PartyStatementService $statements): View
     {
         $this->authorize('view', $vendor);
 
@@ -84,7 +86,16 @@ class VendorController extends Controller
         return view('vendors.show', [
             'vendor' => $vendor,
             'invoices' => $invoices,
+            'balances' => $statements->vendorBalances($vendor),
+            'statement' => $statements->vendorStatement($vendor),
         ]);
+    }
+
+    public function exportStatement(Vendor $vendor, PartyStatementService $statements): StreamedResponse
+    {
+        $this->authorize('view', $vendor);
+
+        return $statements->exportVendorStatement($vendor);
     }
 
     public function edit(Vendor $vendor): View

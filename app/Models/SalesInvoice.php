@@ -8,6 +8,7 @@ use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToCompany;
 use Database\Factories\SalesInvoiceFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -26,6 +27,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'grand_total_paise',
     'amount_received_paise',
     'balance_returned_paise',
+    'paid_paise',
+    'credited_paise',
+    'due_date',
     'payment_status',
     'idempotency_key',
     'notes',
@@ -39,6 +43,14 @@ class SalesInvoice extends Model
     use Auditable, BelongsToCompany, HasFactory, SoftDeletes;
 
     /**
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'paid_paise' => 0,
+        'credited_paise' => 0,
+    ];
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array
@@ -46,16 +58,30 @@ class SalesInvoice extends Model
         return [
             'status' => DocumentStatus::class,
             'invoice_date' => 'date',
+            'due_date' => 'date',
             'subtotal_paise' => 'integer',
             'tax_paise' => 'integer',
             'round_off_paise' => 'integer',
             'grand_total_paise' => 'integer',
             'amount_received_paise' => 'integer',
             'balance_returned_paise' => 'integer',
+            'paid_paise' => 'integer',
+            'credited_paise' => 'integer',
             'payment_status' => PaymentStatus::class,
             'posted_at' => 'datetime',
             'cancelled_at' => 'datetime',
         ];
+    }
+
+    /**
+     * @return Attribute<int, never>
+     */
+    protected function balancePaise(): Attribute
+    {
+        return Attribute::get(fn (): int => max(
+            0,
+            (int) $this->grand_total_paise - (int) $this->credited_paise - (int) $this->paid_paise,
+        ));
     }
 
     public function customer(): BelongsTo

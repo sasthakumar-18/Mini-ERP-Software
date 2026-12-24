@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\PaymentStatus;
 use App\Models\Customer;
 use App\Models\Product;
 use App\Models\PurchaseInvoice;
@@ -85,10 +86,54 @@ class DashboardTest extends TestCase
             ->assertSee("This month's purchases")
             ->assertSee('₹555.00')
             ->assertSee('Low stock')
+            ->assertSee('Total receivable')
+            ->assertSee('Total payable')
+            ->assertSee('Overdue')
             ->assertSee('Low Stock Tea')
             ->assertSee('Create Purchase')
             ->assertSee(route('purchases.invoices.create'), false)
             ->assertDontSee('Healthy Stock Tea');
+    }
+
+    public function test_dashboard_shows_receivable_payable_and_overdue_count(): void
+    {
+        $this->travelTo('2026-12-23 10:00:00');
+
+        SalesInvoice::factory()->posted()->create([
+            'grand_total_paise' => 20000,
+            'paid_paise' => 5000,
+            'credited_paise' => 3000,
+            'due_date' => '2026-12-01',
+            'payment_status' => PaymentStatus::Partial,
+        ]);
+        SalesInvoice::factory()->posted()->create([
+            'grand_total_paise' => 15000,
+            'paid_paise' => 15000,
+            'due_date' => '2026-12-01',
+            'payment_status' => PaymentStatus::Paid,
+        ]);
+        PurchaseInvoice::factory()->posted()->create([
+            'grand_total_paise' => 30000,
+            'paid_paise' => 10000,
+            'debited_paise' => 5000,
+            'due_date' => '2026-12-10',
+            'payment_status' => PaymentStatus::Partial,
+        ]);
+        PurchaseInvoice::factory()->posted()->create([
+            'grand_total_paise' => 8000,
+            'paid_paise' => 0,
+            'due_date' => '2026-12-30',
+            'payment_status' => PaymentStatus::Unpaid,
+        ]);
+
+        $this->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Total receivable')
+            ->assertSee('₹120.00')
+            ->assertSee('Total payable')
+            ->assertSee('₹230.00')
+            ->assertSee('Overdue')
+            ->assertSee('2');
     }
 
     public function test_dashboard_lists_recent_invoices_newest_first(): void

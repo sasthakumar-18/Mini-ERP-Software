@@ -112,6 +112,8 @@ class OrderService
             'grand_total_paise' => $totals['grand_total_paise'],
             'amount_received_paise' => $amountReceivedPaise,
             'balance_returned_paise' => $isPaid ? $amountReceivedPaise - $totals['grand_total_paise'] : 0,
+            'paid_paise' => $isPaid ? $totals['grand_total_paise'] : 0,
+            'credited_paise' => 0,
             'payment_status' => $isPaid ? PaymentStatus::Paid : PaymentStatus::Unpaid,
             'idempotency_key' => $idempotencyKey,
             'posted_at' => now(),

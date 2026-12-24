@@ -28,6 +28,21 @@
             </x-card>
         </div>
 
+        <div class="grid gap-4 md:grid-cols-3">
+            <x-card title="Total receivable">
+                <p class="text-2xl font-semibold text-slate-900"><x-money :paise="$summary['total_receivable_paise']" /></p>
+                <p class="mt-1 text-sm text-slate-500">Posted sales invoices still unpaid</p>
+            </x-card>
+            <x-card title="Total payable">
+                <p class="text-2xl font-semibold text-slate-900"><x-money :paise="$summary['total_payable_paise']" /></p>
+                <p class="mt-1 text-sm text-slate-500">Posted purchase invoices still unpaid</p>
+            </x-card>
+            <x-card title="Overdue">
+                <p class="text-2xl font-semibold text-slate-900">{{ $summary['overdue_count'] }}</p>
+                <p class="mt-1 text-sm text-slate-500">Posted invoices past due with a balance</p>
+            </x-card>
+        </div>
+
         <div class="grid min-w-0 gap-4 xl:grid-cols-2">
             <x-card title="Sales last 7 days" class="min-w-0">
                 <div class="relative h-72">

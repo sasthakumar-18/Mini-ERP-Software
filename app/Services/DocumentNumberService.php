@@ -71,6 +71,8 @@ class DocumentNumberService
             NumberSequenceType::PurchaseInvoice => 'PUR',
             NumberSequenceType::CreditNote => 'CN',
             NumberSequenceType::DebitNote => 'DN',
+            NumberSequenceType::SalesReceipt => 'RCT',
+            NumberSequenceType::PurchaseReceipt => 'PAY',
         };
     }
 

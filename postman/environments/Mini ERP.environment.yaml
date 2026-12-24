@@ -1,0 +1,9 @@
+name: Mini ERP
+values:
+  - key: base_url
+    value: ''
+  - key: token
+    value: ''
+  - key: company_id
+    value: ''
+color: 0

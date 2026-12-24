@@ -19,6 +19,7 @@ class DebitNoteService
         private InvoiceCalculator $calculator,
         private StockService $stock,
         private DocumentNumberService $numbers,
+        private InvoiceBalanceService $balances,
     ) {}
 
     /**
@@ -137,6 +138,8 @@ class DebitNoteService
                 $locked,
             );
 
+            $this->balances->refreshPurchaseInvoice($invoice);
+
             return $locked->refresh()->load(['vendor', 'purchaseInvoice', 'items.purchaseInvoiceItem']);
         });
     }
@@ -154,7 +157,22 @@ class DebitNoteService
             }
 
             if ($locked->status === DocumentStatus::Posted) {
+                $invoice = PurchaseInvoice::query()
+                    ->whereKey($locked->purchase_invoice_id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
                 $this->stock->reversal($locked, $reason);
+
+                $locked->update([
+                    'status' => DocumentStatus::Cancelled,
+                    'cancelled_at' => now(),
+                    'cancel_reason' => $reason,
+                ]);
+
+                $this->balances->refreshPurchaseInvoice($invoice);
+
+                return $locked->refresh()->load(['vendor', 'purchaseInvoice', 'items.purchaseInvoiceItem']);
             }
 
             $locked->update([

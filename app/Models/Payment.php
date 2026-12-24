@@ -14,10 +14,13 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 #[Fillable([
     'payable_type',
     'payable_id',
+    'receipt_type',
+    'receipt_id',
     'amount_paise',
     'method',
     'reference',
     'paid_at',
+    'reversed_at',
 ])]
 class Payment extends Model
 {
@@ -38,10 +41,16 @@ class Payment extends Model
             'amount_paise' => 'integer',
             'method' => PaymentMethod::class,
             'paid_at' => 'datetime',
+            'reversed_at' => 'datetime',
         ];
     }
 
     public function payable(): MorphTo
+    {
+        return $this->morphTo();
+    }
+
+    public function receipt(): MorphTo
     {
         return $this->morphTo();
     }

@@ -38,6 +38,9 @@ class SalesInvoiceFactory extends Factory
             'grand_total_paise' => $grandTotal,
             'amount_received_paise' => 0,
             'balance_returned_paise' => 0,
+            'paid_paise' => 0,
+            'credited_paise' => 0,
+            'due_date' => null,
             'payment_status' => PaymentStatus::Unpaid,
             'idempotency_key' => null,
             'notes' => fake()->optional()->sentence(),
@@ -53,6 +56,7 @@ class SalesInvoiceFactory extends Factory
             return [
                 'status' => DocumentStatus::Posted,
                 'amount_received_paise' => $attributes['grand_total_paise'],
+                'paid_paise' => $attributes['grand_total_paise'],
                 'payment_status' => PaymentStatus::Paid,
                 'posted_at' => now(),
             ];

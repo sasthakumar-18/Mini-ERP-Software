@@ -36,6 +36,22 @@
         </dl>
     </x-card>
 
+    <div class="grid gap-4 md:grid-cols-2">
+        <x-card title="Outstanding">
+            <p class="text-2xl font-semibold text-slate-900"><x-money :paise="$balances['outstanding_paise']" /></p>
+            <p class="mt-1 text-sm text-slate-500">Posted invoices after debits and payments</p>
+        </x-card>
+        <x-card title="Advance">
+            <p class="text-2xl font-semibold text-slate-900"><x-money :paise="$balances['advance_paise']" /></p>
+            <p class="mt-1 text-sm text-slate-500">Unallocated posted receipts</p>
+        </x-card>
+    </div>
+
+    @include('partials.party-statement', [
+        'statement' => $statement,
+        'exportUrl' => route('vendors.statement', $vendor),
+    ])
+
     <x-card title="Purchase history">
         <x-table>
             <x-slot:head>

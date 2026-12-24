@@ -6,10 +6,12 @@ use App\Http\Requests\IndexCustomerRequest;
 use App\Http\Requests\StoreCustomerRequest;
 use App\Http\Requests\UpdateCustomerRequest;
 use App\Models\Customer;
+use App\Services\PartyStatementService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class CustomerController extends Controller
 {
@@ -67,7 +69,7 @@ class CustomerController extends Controller
         );
     }
 
-    public function show(Customer $customer): View
+    public function show(Customer $customer, PartyStatementService $statements): View
     {
         $this->authorize('view', $customer);
 
@@ -82,7 +84,16 @@ class CustomerController extends Controller
         return view('customers.show', [
             'customer' => $customer,
             'orders' => $orders,
+            'balances' => $statements->customerBalances($customer),
+            'statement' => $statements->customerStatement($customer),
         ]);
+    }
+
+    public function exportStatement(Customer $customer, PartyStatementService $statements): StreamedResponse
+    {
+        $this->authorize('view', $customer);
+
+        return $statements->exportCustomerStatement($customer);
     }
 
     public function edit(Customer $customer): View

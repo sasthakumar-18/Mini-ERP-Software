@@ -8,6 +8,7 @@ use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToCompany;
 use Database\Factories\PurchaseInvoiceFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -25,6 +26,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'tax_paise',
     'round_off_paise',
     'grand_total_paise',
+    'paid_paise',
+    'debited_paise',
+    'due_date',
     'payment_status',
     'notes',
     'posted_at',
@@ -37,6 +41,14 @@ class PurchaseInvoice extends Model
     use Auditable, BelongsToCompany, HasFactory, SoftDeletes;
 
     /**
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'paid_paise' => 0,
+        'debited_paise' => 0,
+    ];
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array
@@ -44,14 +56,28 @@ class PurchaseInvoice extends Model
         return [
             'status' => DocumentStatus::class,
             'invoice_date' => 'date',
+            'due_date' => 'date',
             'subtotal_paise' => 'integer',
             'tax_paise' => 'integer',
             'round_off_paise' => 'integer',
             'grand_total_paise' => 'integer',
+            'paid_paise' => 'integer',
+            'debited_paise' => 'integer',
             'payment_status' => PaymentStatus::class,
             'posted_at' => 'datetime',
             'cancelled_at' => 'datetime',
         ];
+    }
+
+    /**
+     * @return Attribute<int, never>
+     */
+    protected function balancePaise(): Attribute
+    {
+        return Attribute::get(fn (): int => max(
+            0,
+            (int) $this->grand_total_paise - (int) $this->debited_paise - (int) $this->paid_paise,
+        ));
     }
 
     public function vendor(): BelongsTo

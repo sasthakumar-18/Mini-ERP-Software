@@ -8,4 +8,6 @@ enum NumberSequenceType: string
     case PurchaseInvoice = 'purchase_invoice';
     case CreditNote = 'credit_note';
     case DebitNote = 'debit_note';
+    case SalesReceipt = 'sales_receipt';
+    case PurchaseReceipt = 'purchase_receipt';
 }

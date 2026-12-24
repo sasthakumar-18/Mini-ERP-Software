@@ -38,5 +38,12 @@
                 <x-button href="{{ route('reports.vendor-outstanding') }}">Open report</x-button>
             </div>
         </x-card>
+
+        <x-card title="Ageing">
+            <p class="text-sm text-slate-600">Outstanding balances grouped into 0 to 30, 31 to 60, 61 to 90, and over 90 days.</p>
+            <div class="mt-4">
+                <x-button href="{{ route('reports.ageing') }}">Open report</x-button>
+            </div>
+        </x-card>
     </div>
 @endsection

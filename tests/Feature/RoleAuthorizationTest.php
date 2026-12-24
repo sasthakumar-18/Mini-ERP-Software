@@ -63,6 +63,8 @@ class RoleAuthorizationTest extends TestCase
             'vendors' => ['vendors.index'],
             'purchases' => ['purchases.invoices.index'],
             'credit notes' => ['sales.credit-notes.index'],
+            'sales receipts' => ['sales.receipts.index'],
+            'purchase receipts' => ['purchases.receipts.index'],
             'debit notes' => ['purchases.debit-notes.index'],
             'reports' => ['reports.index'],
             'companies' => ['companies.index'],

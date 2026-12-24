@@ -26,4 +26,9 @@ class Vendor extends Model
     {
         return $this->hasMany(DebitNote::class);
     }
+
+    public function purchaseReceipts(): HasMany
+    {
+        return $this->hasMany(PurchaseReceipt::class);
+    }
 }

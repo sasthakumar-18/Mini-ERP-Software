@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\DocumentStatus;
 use App\Enums\PaymentStatus;
+use App\Http\Requests\IndexAgeingReportRequest;
 use App\Http\Requests\IndexCustomerOutstandingReportRequest;
 use App\Http\Requests\IndexPurchaseReportRequest;
 use App\Http\Requests\IndexSalesReportRequest;
@@ -118,6 +119,26 @@ class ReportController extends Controller
     public function exportVendorOutstanding(IndexVendorOutstandingReportRequest $request, ReportService $reports): StreamedResponse
     {
         return $reports->exportVendorOutstanding($request->validated());
+    }
+
+    public function ageing(IndexAgeingReportRequest $request, ReportService $reports): View
+    {
+        $filters = $request->validated();
+        $report = $reports->ageing($filters);
+
+        return view('reports.ageing', [
+            'rows' => $report['rows'],
+            'totals' => $report['totals'],
+            'filters' => $filters,
+            'customers' => $reports->customers(),
+            'vendors' => $reports->vendors(),
+            'exportQuery' => $request->query(),
+        ]);
+    }
+
+    public function exportAgeing(IndexAgeingReportRequest $request, ReportService $reports): StreamedResponse
+    {
+        return $reports->exportAgeing($request->validated());
     }
 
     /**

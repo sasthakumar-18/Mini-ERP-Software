@@ -18,6 +18,8 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('/customers/lookup', [CustomerController::class, 'lookup']);
         Route::get('/customers/{email}/orders', [CustomerController::class, 'orders'])
             ->where('email', '[^/]+');
+        Route::get('/customers/{email}/outstanding', [CustomerController::class, 'outstanding'])
+            ->where('email', '[^/]+');
 
         Route::get('/products/low-stock', [ProductController::class, 'lowStock']);
     });

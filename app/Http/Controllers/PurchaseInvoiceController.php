@@ -11,6 +11,7 @@ use App\Http\Requests\UpdatePurchaseInvoiceRequest;
 use App\Models\Product;
 use App\Models\PurchaseInvoice;
 use App\Models\Vendor;
+use App\Services\PartyStatementService;
 use App\Services\PurchaseInvoiceService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\View\View;
@@ -63,6 +64,13 @@ class PurchaseInvoiceController extends Controller
         return view('purchases.invoices.create', $this->formData());
     }
 
+    public function vendorOutstanding(Vendor $vendor, PartyStatementService $statements): JsonResponse
+    {
+        $this->authorize('create', PurchaseInvoice::class);
+
+        return response()->json($statements->vendorBalances($vendor));
+    }
+
     public function store(
         StorePurchaseInvoiceRequest $request,
         PurchaseInvoiceService $invoices,
@@ -83,6 +91,8 @@ class PurchaseInvoiceController extends Controller
         $purchaseInvoice->load([
             'vendor' => fn ($query) => $query->withTrashed(),
             'items',
+            'payments' => fn ($query) => $query->with('receipt')->latest('paid_at')->orderByDesc('id'),
+            'debitNotes' => fn ($query) => $query->latest('note_date')->orderByDesc('id'),
             'creator',
             'updater',
         ]);

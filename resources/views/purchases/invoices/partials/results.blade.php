@@ -60,6 +60,11 @@
                         @can('create', \App\Models\DebitNote::class)
                             <x-action-menu.item :href="route('purchases.debit-notes.create', ['purchase_invoice_id' => $invoice->id])" icon="credit-note">Create Debit Note</x-action-menu.item>
                         @endcan
+                        @if ($invoice->balance_paise > 0)
+                            @can('create', \App\Models\PurchaseReceipt::class)
+                                <x-action-menu.item :href="route('purchases.receipts.create', ['vendor_id' => $invoice->vendor_id, 'invoice_id' => $invoice->id])" icon="payment">Make Payment</x-action-menu.item>
+                            @endcan
+                        @endif
                     @endif
                     @if ($invoice->status !== \App\Enums\DocumentStatus::Cancelled)
                         @can('cancel', $invoice)

@@ -5,12 +5,13 @@ namespace Tests\Feature;
 use App\Enums\CompanyRole;
 use App\Enums\DocumentStatus;
 use App\Enums\PaymentStatus;
-use App\Enums\StockMovementType;
 use App\Jobs\SendOrderConfirmation;
 use App\Models\Customer;
+use App\Models\Payment;
 use App\Models\Product;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceItem;
+use App\Models\SalesReceipt;
 use App\Models\StockMovement;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
@@ -105,11 +106,52 @@ class SalesInvoiceManagementTest extends TestCase
             ->assertSee('INV-2026-0301')
             ->assertSee('Assam Tea 500g')
             ->assertSee('paid')
+            ->assertSee('Total')
+            ->assertSee('Credited')
+            ->assertSee('Paid')
+            ->assertSee('Balance')
+            ->assertSee('Payment history')
             ->assertSee('Download PDF')
             ->assertSee('Print')
             ->assertSee('Created by')
             ->assertSee('Updated by')
             ->assertSee($this->user->name);
+    }
+
+    public function test_invoice_view_shows_settlement_totals_and_links_payment_history_to_the_receipt(): void
+    {
+        $customer = Customer::factory()->create();
+        $invoice = SalesInvoice::factory()->posted()->for($customer)->create([
+            'invoice_number' => 'INV-2026-0302',
+            'grand_total_paise' => 20000,
+            'paid_paise' => 5000,
+            'credited_paise' => 3000,
+            'payment_status' => PaymentStatus::Partial,
+        ]);
+        $receipt = SalesReceipt::factory()->for($customer)->create([
+            'receipt_number' => 'RCT-2026-0302',
+            'amount_paise' => 5000,
+        ]);
+        Payment::factory()->create([
+            'payable_type' => SalesInvoice::class,
+            'payable_id' => $invoice->id,
+            'receipt_type' => SalesReceipt::class,
+            'receipt_id' => $receipt->id,
+            'amount_paise' => 5000,
+        ]);
+
+        $this->get(route('sales.invoices.show', $invoice))
+            ->assertOk()
+            ->assertSee('Total')
+            ->assertSee('₹200.00')
+            ->assertSee('Credited')
+            ->assertSee('₹30.00')
+            ->assertSee('Paid')
+            ->assertSee('₹50.00')
+            ->assertSee('Balance')
+            ->assertSee('₹120.00')
+            ->assertSee('RCT-2026-0302')
+            ->assertSee(route('sales.receipts.show', $receipt), false);
     }
 
     public function test_draft_invoice_can_be_edited_without_changing_stock(): void
@@ -275,7 +317,7 @@ class SalesInvoiceManagementTest extends TestCase
         ])->assertForbidden();
     }
 
-    public function test_cancelling_a_posted_invoice_requires_a_reason_and_reverses_stock(): void
+    public function test_cancelling_a_posted_paid_invoice_is_blocked_while_payments_are_active(): void
     {
         Queue::fake([SendOrderConfirmation::class]);
 
@@ -303,18 +345,16 @@ class SalesInvoiceManagementTest extends TestCase
         $this->assertSame(DocumentStatus::Posted, $invoice->fresh()->status);
         $this->assertSame(7, $product->fresh()->stock_on_hand);
 
-        $this->post(route('sales.invoices.cancel', $invoice), [
+        $this->postJson(route('sales.invoices.cancel', $invoice), [
             'cancel_reason' => 'Customer returned the goods',
-        ])->assertRedirect(route('sales.invoices.show', $invoice));
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'This invoice has active payments and cannot be cancelled until those payments are reversed.');
 
         $invoice->refresh();
-        $this->assertSame(DocumentStatus::Cancelled, $invoice->status);
-        $this->assertSame('Customer returned the goods', $invoice->cancel_reason);
-        $this->assertNotNull($invoice->cancelled_at);
-        $this->assertNull($invoice->deleted_at);
-        $this->assertSame(10, $product->fresh()->stock_on_hand);
-        $this->assertSame(StockMovementType::Reversal, StockMovement::query()->latest('id')->first()->type);
-        $this->assertSame(3, StockMovement::query()->latest('id')->first()->quantity_change);
+        $this->assertSame(DocumentStatus::Posted, $invoice->status);
+        $this->assertNull($invoice->cancelled_at);
+        $this->assertSame(7, $product->fresh()->stock_on_hand);
         $this->assertDatabaseHas('sales_invoices', [
             'id' => $invoice->id,
             'invoice_number' => $invoice->invoice_number,
@@ -430,7 +470,29 @@ class SalesInvoiceManagementTest extends TestCase
             ->assertSee('Edit')
             ->assertSee('aria-disabled="true"', false)
             ->assertDontSee(route('sales.invoices.edit', $invoice), false)
-            ->assertDontSee('Delete');
+            ->assertDontSee('Delete')
+            ->assertDontSee('Receive Payment');
+    }
+
+    public function test_invoice_list_shows_receive_payment_for_a_posted_invoice_with_a_balance(): void
+    {
+        $customer = Customer::factory()->create();
+        $invoice = SalesInvoice::factory()->posted()->for($customer)->create([
+            'invoice_number' => 'INV-2026-0607',
+            'invoice_date' => '2026-12-10',
+            'paid_paise' => 0,
+            'payment_status' => PaymentStatus::Unpaid,
+        ]);
+
+        $this->travelTo('2026-12-23 10:00:00');
+
+        $this->get(route('sales.invoices.index'))
+            ->assertOk()
+            ->assertSee('Receive Payment')
+            ->assertSee(e(route('sales.receipts.create', [
+                'customer_id' => $customer->id,
+                'invoice_id' => $invoice->id,
+            ])), false);
     }
 
     public function test_invoice_list_shows_edit_for_an_unpaid_posted_invoice(): void
@@ -496,6 +558,7 @@ class SalesInvoiceManagementTest extends TestCase
             ->assertDontSee(route('sales.invoices.edit', $draft), false)
             ->assertDontSee('Delete')
             ->assertDontSee('Create Credit Note')
+            ->assertDontSee('Receive Payment')
             ->assertDontSee(route('sales.invoices.cancel', $draft), false)
             ->assertDontSee(route('sales.invoices.cancel', $posted), false);
     }

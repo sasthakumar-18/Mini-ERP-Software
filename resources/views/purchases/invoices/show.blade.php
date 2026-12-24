@@ -98,6 +98,47 @@
             <dt class="font-medium text-slate-900">Grand total</dt>
             <dd class="text-right font-semibold"><x-money :paise="$invoice->grand_total_paise" /></dd>
         </dl>
+
+        @include('partials.invoice-settlement', [
+            'invoice' => $invoice,
+            'settledLabel' => 'Debited',
+            'settledPaise' => $invoice->debited_paise,
+        ])
+    </x-card>
+
+    @include('partials.payment-history', ['invoice' => $invoice])
+
+    <x-card title="Debit notes">
+        <x-table>
+            <x-slot:head>
+                <tr>
+                    <th class="px-4 py-3">Note</th>
+                    <th class="px-4 py-3">Date</th>
+                    <th class="px-4 py-3">Status</th>
+                    <th class="px-4 py-3">Total</th>
+                    <th class="px-4 py-3"><span class="sr-only">Actions</span></th>
+                </tr>
+            </x-slot:head>
+
+            @forelse ($invoice->debitNotes as $debitNote)
+                <tr>
+                    <td class="px-4 py-3 font-medium text-slate-900">{{ $debitNote->note_number }}</td>
+                    <td class="px-4 py-3">{{ $debitNote->note_date?->toDateString() }}</td>
+                    <td class="px-4 py-3"><x-status-badge :status="$debitNote->status" /></td>
+                    <td class="px-4 py-3"><x-money :paise="$debitNote->total_paise" /></td>
+                    <td class="px-4 py-3">
+                        <div class="flex justify-end gap-2">
+                            <a href="{{ route('purchases.debit-notes.show', $debitNote) }}" class="text-sm font-medium text-teal-700 hover:underline">View</a>
+                            <a href="{{ route('purchases.debit-notes.print', $debitNote) }}" class="text-sm font-medium text-slate-700 hover:underline">Print</a>
+                        </div>
+                    </td>
+                </tr>
+            @empty
+                <tr>
+                    <td colspan="5" class="px-4 py-6 text-center text-slate-500">No debit notes for this invoice.</td>
+                </tr>
+            @endforelse
+        </x-table>
     </x-card>
 
     @include('sales.invoices.partials.cancel-modal')

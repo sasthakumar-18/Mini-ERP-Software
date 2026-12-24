@@ -230,20 +230,6 @@ export function initSalesInvoice() {
         });
     }
 
-    function invoiceStatus(invoice) {
-        return typeof invoice.status === 'object' ? invoice.status?.value : invoice.status;
-    }
-
-    function invoiceOutstandingPaise(invoice) {
-        if (invoiceStatus(invoice) !== 'posted') {
-            return 0;
-        }
-
-        const paid = (invoice.payments || []).reduce((sum, payment) => sum + (Number(payment.amount_paise) || 0), 0);
-
-        return Math.max(0, (Number(invoice.grand_total_paise) || 0) - paid);
-    }
-
     function setOutstanding(amountPaise, message) {
         $('#ledger-outstanding').text(formatPaise(amountPaise));
         $('#ledger-outstanding-status').text(message);
@@ -258,45 +244,26 @@ export function initSalesInvoice() {
 
         setOutstanding(0, 'Loading outstanding…');
 
-        const ordersUrl = `${$form.data('orders-url')}/${encodeURIComponent(email)}/orders`;
-        let page = 1;
-        let outstanding = 0;
+        $.get(`${$form.data('orders-url')}/${encodeURIComponent(email)}/outstanding`)
+            .done((response) => {
+                const outstanding = Number(response.outstanding_paise) || 0;
 
-        function loadPage() {
-            $.get(ordersUrl, { page })
-                .done((response) => {
-                    (response.data || []).forEach((invoice) => {
-                        outstanding += invoiceOutstandingPaise(invoice);
-                    });
+                setOutstanding(
+                    outstanding,
+                    outstanding > 0
+                        ? 'Posted invoices still unpaid or partially paid.'
+                        : 'No outstanding balance for this customer.',
+                );
+            })
+            .fail((xhr) => {
+                if (xhr.status === 404) {
+                    setOutstanding(0, 'No customer ledger found for this email.');
 
-                    const lastPage = Number(response.meta?.last_page || 1);
+                    return;
+                }
 
-                    if (page < lastPage) {
-                        page += 1;
-                        loadPage();
-
-                        return;
-                    }
-
-                    setOutstanding(
-                        outstanding,
-                        outstanding > 0
-                            ? 'Posted invoices still unpaid or partially paid.'
-                            : 'No outstanding balance for this customer.',
-                    );
-                })
-                .fail((xhr) => {
-                    if (xhr.status === 404) {
-                        setOutstanding(0, 'No customer ledger found for this email.');
-
-                        return;
-                    }
-
-                    setOutstanding(0, 'Outstanding balance could not be loaded.');
-                });
-        }
-
-        loadPage();
+                setOutstanding(0, 'Outstanding balance could not be loaded.');
+            });
     }
 
     function customers() {
@@ -651,20 +618,6 @@ function renderEditCustomerResults(query) {
     `).join('')).removeClass('hidden');
 }
 
-function invoiceStatusValue(invoice) {
-    return typeof invoice.status === 'object' ? invoice.status?.value : invoice.status;
-}
-
-function invoiceOutstandingPaise(invoice) {
-    if (invoiceStatusValue(invoice) !== 'posted') {
-        return 0;
-    }
-
-    const paid = (invoice.payments || []).reduce((sum, payment) => sum + (Number(payment.amount_paise) || 0), 0);
-
-    return Math.max(0, (Number(invoice.grand_total_paise) || 0) - paid);
-}
-
 function loadEditOutstanding($form, email) {
     if (!email) {
         $('#ledger-outstanding').text(formatPaise(0));
@@ -676,44 +629,25 @@ function loadEditOutstanding($form, email) {
     $('#ledger-outstanding').text(formatPaise(0));
     $('#ledger-outstanding-status').text('Loading outstanding…');
 
-    const ordersUrl = `${$form.data('orders-url')}/${encodeURIComponent(email)}/orders`;
-    let page = 1;
-    let outstanding = 0;
+    $.get(`${$form.data('orders-url')}/${encodeURIComponent(email)}/outstanding`)
+        .done((response) => {
+            const outstanding = Number(response.outstanding_paise) || 0;
 
-    function loadPage() {
-        $.get(ordersUrl, { page })
-            .done((response) => {
-                (response.data || []).forEach((invoice) => {
-                    outstanding += invoiceOutstandingPaise(invoice);
-                });
-
-                const lastPage = Number(response.meta?.last_page || 1);
-
-                if (page < lastPage) {
-                    page += 1;
-                    loadPage();
-
-                    return;
-                }
-
-                $('#ledger-outstanding').text(formatPaise(outstanding));
-                $('#ledger-outstanding-status').text(
-                    outstanding > 0
-                        ? 'Posted invoices still unpaid or partially paid.'
-                        : 'No outstanding balance for this customer.',
-                );
-            })
-            .fail((xhr) => {
-                $('#ledger-outstanding').text(formatPaise(0));
-                $('#ledger-outstanding-status').text(
-                    xhr.status === 404
-                        ? 'No customer ledger found for this email.'
-                        : 'Outstanding balance could not be loaded.',
-                );
-            });
-    }
-
-    loadPage();
+            $('#ledger-outstanding').text(formatPaise(outstanding));
+            $('#ledger-outstanding-status').text(
+                outstanding > 0
+                    ? 'Posted invoices still unpaid or partially paid.'
+                    : 'No outstanding balance for this customer.',
+            );
+        })
+        .fail((xhr) => {
+            $('#ledger-outstanding').text(formatPaise(0));
+            $('#ledger-outstanding-status').text(
+                xhr.status === 404
+                    ? 'No customer ledger found for this email.'
+                    : 'Outstanding balance could not be loaded.',
+            );
+        });
 }
 
 function loadEditLowStock() {

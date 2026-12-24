@@ -5,6 +5,7 @@ import { initSalesInvoicePages } from './sales-invoices';
 import { initCrudPages } from './crud';
 import { initDebitNotePages } from './debit-notes';
 import { initCreditNotePages } from './credit-notes';
+import { initReceiptPages } from './receipts';
 import { initDashboard } from './dashboard';
 import { initActionMenus } from './action-menu';
 import { initListToolbar } from './list-toolbar';
@@ -255,6 +256,7 @@ $(function () {
     initCrudPages();
     initDebitNotePages();
     initCreditNotePages();
+    initReceiptPages();
     initDashboard();
     initActionMenus();
     initListToolbar();

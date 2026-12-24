@@ -96,6 +96,9 @@ class CustomerCrudTest extends TestCase
 
         $response->assertOk()
             ->assertSee('Order history')
+            ->assertSee('Outstanding')
+            ->assertSee('Advance')
+            ->assertSee('Statement')
             ->assertSee('INV-2026-0001')
             ->assertSee('INV-2026-0002')
             ->assertSee('Created by')

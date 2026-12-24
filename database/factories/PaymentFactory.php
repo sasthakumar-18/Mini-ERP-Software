@@ -24,10 +24,13 @@ class PaymentFactory extends Factory
             'company_id' => fn (): ?int => app(CurrentCompany::class)->id(),
             'payable_type' => SalesInvoice::class,
             'payable_id' => SalesInvoice::factory(),
+            'receipt_type' => null,
+            'receipt_id' => null,
             'amount_paise' => fake()->numberBetween(1_000, 200_000),
             'method' => fake()->randomElement(PaymentMethod::cases()),
             'reference' => fake()->optional()->bothify('REF-######'),
             'paid_at' => now(),
+            'reversed_at' => null,
         ];
     }
 }

@@ -19,6 +19,7 @@ class CreditNoteService
         private InvoiceCalculator $calculator,
         private StockService $stock,
         private DocumentNumberService $numbers,
+        private InvoiceBalanceService $balances,
     ) {}
 
     /**
@@ -137,6 +138,8 @@ class CreditNoteService
                 $locked,
             );
 
+            $this->balances->refreshSalesInvoice($invoice);
+
             return $locked->refresh()->load(['customer', 'salesInvoice', 'items.salesInvoiceItem']);
         });
     }
@@ -154,7 +157,22 @@ class CreditNoteService
             }
 
             if ($locked->status === DocumentStatus::Posted) {
+                $invoice = SalesInvoice::query()
+                    ->whereKey($locked->sales_invoice_id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
                 $this->stock->reversal($locked, $reason);
+
+                $locked->update([
+                    'status' => DocumentStatus::Cancelled,
+                    'cancelled_at' => now(),
+                    'cancel_reason' => $reason,
+                ]);
+
+                $this->balances->refreshSalesInvoice($invoice);
+
+                return $locked->refresh()->load(['customer', 'salesInvoice', 'items.salesInvoiceItem']);
             }
 
             $locked->update([

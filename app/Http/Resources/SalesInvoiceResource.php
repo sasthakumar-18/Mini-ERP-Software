@@ -28,11 +28,15 @@ class SalesInvoiceResource extends JsonResource
             'balance_returned_paise' => $this->balance_returned_paise,
             'change_denominations' => (new ChangeDenominationService)->breakdown($this->balance_returned_paise),
             'payment_status' => $this->payment_status,
+            'paid_paise' => $this->paid_paise,
+            'credited_paise' => $this->credited_paise,
+            'balance_paise' => $this->balance_paise,
             'payments' => $this->whenLoaded('payments', fn () => $this->payments->map(fn ($payment) => [
                 'id' => $payment->id,
                 'amount_paise' => $payment->amount_paise,
                 'method' => $payment->method,
                 'paid_at' => $payment->paid_at?->toIso8601String(),
+                'reversed_at' => $payment->reversed_at?->toIso8601String(),
             ])),
             'posted_at' => $this->posted_at?->toIso8601String(),
         ];
