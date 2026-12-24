@@ -1,0 +1,528 @@
+{
+  "info": {
+    "_postman_id": "8f3c2a91-4b7e-4d1a-9c6f-2e8a1b0d4f77",
+    "name": "Mini ERP",
+    "description": "API collection for Mini ERP. Import Mini-ERP.postman_environment.json, select that environment, send Login first, then the remaining requests. Collection auth is Bearer {{token}}. Collection headers are Accept: application/json and X-Company-Id: {{company_id}}. Money fields on the API are integer paise (22100 = ₹221.00). Sample bodies use Default Company (id 1) after migrate --seed: admin test@example.com, customer asha@example.com, and Assam Tea 500g as product_id 7.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "header": [
+    {
+      "key": "Accept",
+      "value": "application/json"
+    },
+    {
+      "key": "X-Company-Id",
+      "value": "{{company_id}}"
+    }
+  ],
+  "item": [
+    {
+      "name": "Login",
+      "description": "Exchanges the seeded admin demo login for a Sanctum token and the user's companies. This request uses No Auth. On HTTP 200 the test script stores the token in the environment and, when present, the first company id as company_id. The body has no money fields.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 200) {",
+              "    const body = pm.response.json();",
+              "    if (body.token) {",
+              "        pm.environment.set(\"token\", body.token);",
+              "    }",
+              "    if (Array.isArray(body.companies) && body.companies.length > 0 && body.companies[0].id != null) {",
+              "        pm.environment.set(\"company_id\", String(body.companies[0].id));",
+              "    }",
+              "}",
+              "",
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"test@example.com\",\n  \"password\": \"password\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/api/login",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "login"
+          ]
+        },
+        "description": "Exchanges the seeded admin demo login for a Sanctum token and the user's companies. This request uses No Auth. On HTTP 200 the test script stores the token in the environment and, when present, the first company id as company_id. The body has no money fields."
+      }
+    },
+    {
+      "name": "Logout",
+      "description": "Revokes the current Sanctum token. Send this after the other authenticated requests if you still need {{token}}. The response has no money fields.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/logout",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "logout"
+          ]
+        },
+        "description": "Revokes the current Sanctum token. Send this after the other authenticated requests if you still need {{token}}. The response has no money fields."
+      }
+    },
+    {
+      "name": "Preview Order",
+      "description": "Quotes a counter sale without writing an invoice or changing stock. product_id 7 is Assam Tea 500g (TEA-500G) in Default Company after a fresh seed. amount_received is integer paise: 25000 = ₹250.00. The response totals (subtotal_paise, tax_paise, round_off_paise, grand_total_paise) are also paise.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"items\": [\n    { \"product_id\": 7, \"quantity\": 1 }\n  ],\n  \"amount_received\": 25000\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/api/orders/preview",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "orders",
+            "preview"
+          ]
+        },
+        "description": "Quotes a counter sale without writing an invoice or changing stock. product_id 7 is Assam Tea 500g (TEA-500G) in Default Company after a fresh seed. amount_received is integer paise: 25000 = ₹250.00. The response totals (subtotal_paise, tax_paise, round_off_paise, grand_total_paise) are also paise."
+      }
+    },
+    {
+      "name": "Create Order",
+      "description": "Creates a posted counter sale for seeded customer Asha Rao. Quantity 1 of product_id 7 (TEA-500G) stays within seeded stock. amount_received is integer paise: 25000 = ₹250.00, which covers the ₹221.00 grand total for one tea. Idempotency-Key uses {{$guid}} so each send creates a new order (HTTP 201).",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 201\", function () {",
+              "    pm.response.to.have.status(201);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customer_email\": \"asha@example.com\",\n  \"customer_name\": \"Asha Rao\",\n  \"items\": [\n    { \"product_id\": 7, \"quantity\": 1 }\n  ],\n  \"amount_received\": 25000\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/api/orders",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "orders"
+          ]
+        },
+        "description": "Creates a posted counter sale for seeded customer Asha Rao. Quantity 1 of product_id 7 (TEA-500G) stays within seeded stock. amount_received is integer paise: 25000 = ₹250.00, which covers the ₹221.00 grand total for one tea. Idempotency-Key uses {{$guid}} so each send creates a new order (HTTP 201)."
+      }
+    },
+    {
+      "name": "Create Order, insufficient stock",
+      "description": "Same POST /api/orders endpoint with quantity 9999 of product_id 7, far above seeded TEA-500G stock. Expect HTTP 422. amount_received is integer paise (25000 = ₹250.00) and is unused because stock is checked first.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 422\", function () {",
+              "    pm.response.to.have.status(422);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customer_email\": \"asha@example.com\",\n  \"customer_name\": \"Asha Rao\",\n  \"items\": [\n    { \"product_id\": 7, \"quantity\": 9999 }\n  ],\n  \"amount_received\": 25000\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/api/orders",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "orders"
+          ]
+        },
+        "description": "Same POST /api/orders endpoint with quantity 9999 of product_id 7, far above seeded TEA-500G stock. Expect HTTP 422. amount_received is integer paise (25000 = ₹250.00) and is unused because stock is checked first."
+      }
+    },
+    {
+      "name": "Create Order, underpayment",
+      "description": "Same POST /api/orders endpoint with amount_received below the grand total. amount_received is integer paise: 100 = ₹1.00, while one TEA-500G totals 22100 paise (₹221.00). Expect HTTP 422.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 422\", function () {",
+              "    pm.response.to.have.status(422);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customer_email\": \"asha@example.com\",\n  \"customer_name\": \"Asha Rao\",\n  \"items\": [\n    { \"product_id\": 7, \"quantity\": 1 }\n  ],\n  \"amount_received\": 100\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/api/orders",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "orders"
+          ]
+        },
+        "description": "Same POST /api/orders endpoint with amount_received below the grand total. amount_received is integer paise: 100 = ₹1.00, while one TEA-500G totals 22100 paise (₹221.00). Expect HTTP 422."
+      }
+    },
+    {
+      "name": "Customer Lookup",
+      "description": "Looks up the seeded Default Company customer by email. Returns id, name, email, and phone. The response has no money fields.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/customers/lookup?email=asha@example.com",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "customers",
+            "lookup"
+          ],
+          "query": [
+            {
+              "key": "email",
+              "value": "asha@example.com"
+            }
+          ]
+        },
+        "description": "Looks up the seeded Default Company customer by email. Returns id, name, email, and phone. The response has no money fields."
+      }
+    },
+    {
+      "name": "Customer Order History",
+      "description": "Paginated sales invoices for asha@example.com, newest first. Invoice money fields such as grand_total_paise and amount_received_paise are integer paise. There is no GET /api/customers/orders?email= route in this application.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/customers/asha@example.com/orders",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "customers",
+            "asha@example.com",
+            "orders"
+          ]
+        },
+        "description": "Paginated sales invoices for asha@example.com, newest first. Invoice money fields such as grand_total_paise and amount_received_paise are integer paise. There is no GET /api/customers/orders?email= route in this application."
+      }
+    },
+    {
+      "name": "Customer Outstanding",
+      "description": "Returns outstanding_paise and advance_paise for asha@example.com. Both amounts are integer paise.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/customers/asha@example.com/outstanding",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "customers",
+            "asha@example.com",
+            "outstanding"
+          ]
+        },
+        "description": "Returns outstanding_paise and advance_paise for asha@example.com. Both amounts are integer paise."
+      }
+    },
+    {
+      "name": "Low Stock (default)",
+      "description": "Lists active products at or below each product's reorder_level, or the default LOW_STOCK_THRESHOLD when reorder_level is empty. unit_price_paise is integer paise. Stock quantities are units, not money.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/products/low-stock",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "products",
+            "low-stock"
+          ]
+        },
+        "description": "Lists active products at or below each product's reorder_level, or the default LOW_STOCK_THRESHOLD when reorder_level is empty. unit_price_paise is integer paise. Stock quantities are units, not money."
+      }
+    },
+    {
+      "name": "Low Stock with threshold",
+      "description": "Same low-stock list with threshold=100. Products without a reorder_level use this quantity threshold. unit_price_paise is integer paise. The threshold itself is a stock quantity, not rupees or paise.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 200\", function () {",
+              "    pm.response.to.have.status(200);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/products/low-stock?threshold=100",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "products",
+            "low-stock"
+          ],
+          "query": [
+            {
+              "key": "threshold",
+              "value": "100"
+            }
+          ]
+        },
+        "description": "Same low-stock list with threshold=100. Products without a reorder_level use this quantity threshold. unit_price_paise is integer paise. The threshold itself is a stock quantity, not rupees or paise."
+      }
+    },
+    {
+      "name": "Low Stock invalid threshold",
+      "description": "Sends threshold=abc, which fails integer validation. Expect HTTP 422. The threshold is a stock quantity, not a money amount.",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status code is 422\", function () {",
+              "    pm.response.to.have.status(422);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/api/products/low-stock?threshold=abc",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "products",
+            "low-stock"
+          ],
+          "query": [
+            {
+              "key": "threshold",
+              "value": "abc"
+            }
+          ]
+        },
+        "description": "Sends threshold=abc, which fails integer validation. Expect HTTP 422. The threshold is a stock quantity, not a money amount."
+      }
+    }
+  ]
+}

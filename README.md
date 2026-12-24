@@ -133,6 +133,12 @@ Or:
 composer test
 ```
 
+## Postman
+
+Import `docs/postman/Mini-ERP.postman_collection.json` and `docs/postman/Mini-ERP.postman_environment.json`. Select the **Mini ERP** environment. Run **Login** first so the test script stores `token` and `company_id`, then run the other requests in order. Logout revokes the token, so send it last if you still need the later authenticated calls to succeed.
+
+The collection sends `Accept: application/json`, `Authorization: Bearer {{token}}`, and `X-Company-Id: {{company_id}}`. Login uses no auth. JSON bodies also send `Content-Type: application/json`. Create Order sends `Idempotency-Key: {{$guid}}`. Money in request bodies is integer paise.
+
 ## API documentation
 
 Base URL: `http://mini-erp-software.test/api` (or `http://127.0.0.1:8000/api`).
