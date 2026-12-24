@@ -221,7 +221,7 @@ class ReceiptService
         return SalesInvoice::query()
             ->where('customer_id', $customer->id)
             ->where('status', DocumentStatus::Posted)
-            ->whereRaw('grand_total_paise - credited_paise - paid_paise > 0')
+            ->outstanding()
             ->orderBy('invoice_date')
             ->orderBy('id')
             ->get();
@@ -235,7 +235,7 @@ class ReceiptService
         return PurchaseInvoice::query()
             ->where('vendor_id', $vendor->id)
             ->where('status', DocumentStatus::Posted)
-            ->whereRaw('grand_total_paise - debited_paise - paid_paise > 0')
+            ->outstanding()
             ->orderBy('invoice_date')
             ->orderBy('id')
             ->get();

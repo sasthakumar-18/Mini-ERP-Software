@@ -8,6 +8,8 @@ use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToCompany;
 use Database\Factories\PurchaseInvoiceFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -78,6 +80,16 @@ class PurchaseInvoice extends Model
             0,
             (int) $this->grand_total_paise - (int) $this->debited_paise - (int) $this->paid_paise,
         ));
+    }
+
+    /**
+     * Compare settled amounts with addition so MySQL unsigned money columns
+     * cannot underflow when paid plus debited exceeds the grand total.
+     */
+    #[Scope]
+    protected function outstanding(Builder $query): void
+    {
+        $query->whereRaw('grand_total_paise > debited_paise + paid_paise');
     }
 
     public function vendor(): BelongsTo

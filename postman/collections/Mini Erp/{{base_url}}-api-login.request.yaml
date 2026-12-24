@@ -1,12 +1,12 @@
 $kind: http-request
 name: "{{base_url}}/api/login"
 description: ""
-url: "{{base_url}}/api/customers/asha@example.com/orders"
-method: GET
+url: "{{base_url}}/api/orders"
+method: POST
 headers:
   Accept: application/json
   X-Company-Id: "{{company_id}}"
-  Idempotency-Key: test-001
+  Idempotency-Key: test-0012
 body:
   type: json
   content: "{\r
@@ -19,9 +19,7 @@ body:
 
     \  \"items\": [\r
 
-    \    { \"product_id\": 1, \"quantity\": 2 },\r
-
-    \    { \"product_id\": 2, \"quantity\": 1 }\r
+    \    { \"product_id\": 16, \"quantity\": 1}\r
 
     \  ]\r
 

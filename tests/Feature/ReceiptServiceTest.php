@@ -591,6 +591,24 @@ class ReceiptServiceTest extends TestCase
         $this->assertSame([$posted->id], $invoices->pluck('id')->all());
     }
 
+    public function test_unpaid_sales_invoices_exclude_paid_invoices_that_were_later_credited(): void
+    {
+        $customer = Customer::factory()->create();
+        $open = $this->postedUnpaidSale($customer, 8000, '2026-12-10');
+        SalesInvoice::factory()->posted()->for($customer)->create([
+            'invoice_number' => 'INV-CREDITED-0001',
+            'invoice_date' => '2026-12-11',
+            'grand_total_paise' => 9000,
+            'paid_paise' => 9000,
+            'credited_paise' => 2000,
+            'payment_status' => PaymentStatus::Paid,
+        ]);
+
+        $invoices = app(ReceiptService::class)->unpaidInvoices($customer);
+
+        $this->assertSame([$open->id], $invoices->pluck('id')->all());
+    }
+
     public function test_sales_receipts_and_unpaid_invoices_are_isolated_per_company(): void
     {
         $customer = Customer::factory()->create();
@@ -972,6 +990,24 @@ class ReceiptServiceTest extends TestCase
         $invoices = app(ReceiptService::class)->unpaidInvoices($vendor);
 
         $this->assertSame([$posted->id], $invoices->pluck('id')->all());
+    }
+
+    public function test_unpaid_purchase_invoices_exclude_paid_invoices_that_were_later_debited(): void
+    {
+        $vendor = Vendor::factory()->create();
+        $open = $this->postedUnpaidPurchase($vendor, 8000, '2026-12-10');
+        PurchaseInvoice::factory()->posted()->for($vendor)->create([
+            'invoice_number' => 'PUR-DEBITED-0001',
+            'invoice_date' => '2026-12-11',
+            'grand_total_paise' => 9000,
+            'paid_paise' => 9000,
+            'debited_paise' => 2000,
+            'payment_status' => PaymentStatus::Paid,
+        ]);
+
+        $invoices = app(ReceiptService::class)->unpaidInvoices($vendor);
+
+        $this->assertSame([$open->id], $invoices->pluck('id')->all());
     }
 
     public function test_purchase_receipts_and_unpaid_invoices_are_isolated_per_company(): void

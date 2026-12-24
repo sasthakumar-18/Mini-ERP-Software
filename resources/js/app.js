@@ -23,12 +23,184 @@ function fieldNameToInputName(field) {
     return parts[0] + parts.slice(1).map((part) => `[${part}]`).join('');
 }
 
+function inputNameToFieldName(name) {
+    return String(name || '').replace(/\[([^\]]*)\]/g, '.$1');
+}
+
+function escapeAttributeValue(value) {
+    return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+function hidePersistentFieldError($error) {
+    $error.addClass('hidden').text('');
+}
+
+function removeFieldError($error) {
+    if ($error.attr('id') === 'allocations-error') {
+        hidePersistentFieldError($error);
+
+        return;
+    }
+
+    $error.remove();
+}
+
 function clearValidationErrors(form) {
     const $scope = form ? $(form) : $(document);
 
-    $scope.find('[data-error-for]').remove();
+    $scope.find('[data-error-for]').each(function () {
+        removeFieldError($(this));
+    });
     $scope.find('.border-red-500').removeClass('border-red-500');
+    $scope.find('[data-row-error]').remove();
 }
+
+function relatedErrorKeys($field) {
+    const keys = [];
+    const name = $field.attr('name');
+    const id = $field.attr('id');
+    const $picker = $field.closest('[data-customer-picker], [data-vendor-picker], [data-party-picker], [data-product-picker]');
+    const $row = $field.closest('[data-row], [data-receipt-row], [data-edit-row]');
+
+    if (name) {
+        const fieldName = inputNameToFieldName(name);
+        keys.push(name, fieldName);
+
+        if (fieldName.includes('.')) {
+            keys.push(fieldName.split('.')[0]);
+        }
+    }
+
+    if (id) {
+        keys.push(id);
+    }
+
+    $picker.find('input[type="hidden"][name]').each(function () {
+        const hiddenName = $(this).attr('name');
+
+        if (hiddenName) {
+            keys.push(hiddenName, inputNameToFieldName(hiddenName), $(this).attr('id'));
+        }
+    });
+
+    if (id === 'customer_search') {
+        keys.push('customer_id', 'customer_email', 'customer_name');
+    }
+
+    if (id === 'vendor_search') {
+        keys.push('vendor_id');
+    }
+
+    if (id === 'party_search') {
+        keys.push('customer_id', 'vendor_id');
+    }
+
+    if (id === 'credit-note-invoice') {
+        keys.push('sales_invoice_id');
+    }
+
+    if (id === 'debit-note-invoice') {
+        keys.push('purchase_invoice_id');
+    }
+
+    if ($row.length) {
+        keys.push('items', 'stock', 'allocations');
+
+        $row.find('[name]').each(function () {
+            const rowName = $(this).attr('name');
+
+            if (rowName) {
+                keys.push(rowName, inputNameToFieldName(rowName));
+            }
+        });
+    }
+
+    if ($field.is('[data-membership-toggle]') || String(name || '').startsWith('memberships')) {
+        keys.push('memberships');
+    }
+
+    return [...new Set(keys.filter(Boolean))];
+}
+
+function hideValidationSummaryIfClear() {
+    const remaining = $('[data-error-for]').filter(function () {
+        return this.id !== 'allocations-error' || !$(this).hasClass('hidden');
+    });
+
+    if (remaining.length === 0) {
+        $('[data-validation-summary]').remove();
+    }
+}
+
+function clearFieldValidationError(field) {
+    const $field = $(field);
+
+    if ($field.length === 0) {
+        return;
+    }
+
+    const $form = $field.closest('form');
+    const $scope = $form.length ? $form : $(document);
+    const $wrapper = $field.closest('[data-field]');
+    const $row = $field.closest('[data-row], [data-receipt-row], [data-edit-row]');
+
+    $field.removeClass('border-red-500');
+
+    relatedErrorKeys($field).forEach((key) => {
+        $scope.find(`[data-error-for="${escapeAttributeValue(key)}"]`).each(function () {
+            removeFieldError($(this));
+        });
+    });
+
+    if ($wrapper.length) {
+        $wrapper.find('[data-error-for]').each(function () {
+            removeFieldError($(this));
+        });
+        $wrapper.next('[data-error-for]').each(function () {
+            removeFieldError($(this));
+        });
+        $wrapper.find('.border-red-500').removeClass('border-red-500');
+    }
+
+    $field.next('[data-error-for]').each(function () {
+        removeFieldError($(this));
+    });
+
+    if ($row.length) {
+        $row.find('[data-error-for="stock"], [data-row-error]').remove();
+        $row.find('.border-red-500').removeClass('border-red-500');
+        $scope.find('[data-items-error] [data-error-for]').each(function () {
+            removeFieldError($(this));
+        });
+    }
+
+    $scope.find('[data-error-for="form"]').each(function () {
+        removeFieldError($(this));
+    });
+
+    hideValidationSummaryIfClear();
+}
+
+window.clearFieldValidationError = clearFieldValidationError;
+
+$(document).on('input change', 'input, select, textarea', function () {
+    clearFieldValidationError(this);
+});
+
+$(document).on('click', '.js-remove, #add-line-item', function () {
+    const $form = $(this).closest('form');
+    const $row = $(this).closest('[data-row]');
+
+    if ($row.length) {
+        $row.find('[data-error-for], [data-row-error]').remove();
+        $row.find('.border-red-500').removeClass('border-red-500');
+    }
+
+    $form.find('[data-items-error] [data-error-for], [data-error-for="items"]').each(function () {
+        removeFieldError($(this));
+    });
+    hideValidationSummaryIfClear();
+});
 
 function showValidationErrors(errors, form) {
     const $scope = form ? $(form) : $(document);
@@ -97,6 +269,27 @@ function closeSidebar() {
     $('#sidebar-backdrop').addClass('hidden');
 }
 
+function setSidebarGroupOpen($group, open) {
+    const $toggle = $group.find('[data-sidebar-group-toggle]');
+    const $panel = $group.find('[data-sidebar-group-panel]');
+    const $chevron = $group.find('[data-sidebar-group-chevron]');
+
+    $toggle.attr('aria-expanded', open ? 'true' : 'false');
+    $panel.toggleClass('hidden', !open);
+    $chevron.toggleClass('rotate-90', open);
+}
+
+function initSidebarAccordion() {
+    $(document).on('click', '[data-sidebar-group-toggle]', function () {
+        const $group = $(this).closest('[data-sidebar-group]');
+        const willOpen = $(this).attr('aria-expanded') !== 'true';
+
+        $('[data-sidebar-group]').each(function () {
+            setSidebarGroupOpen($(this), willOpen && this === $group[0]);
+        });
+    });
+}
+
 function openModal(name) {
     const $modal = $(`#${name}`);
 
@@ -110,6 +303,7 @@ function closeModal($modal) {
 $(function () {
     $('#sidebar-toggle').on('click', openSidebar);
     $('#sidebar-backdrop').on('click', closeSidebar);
+    initSidebarAccordion();
 
     $('#company-switcher-select').on('change', function () {
         $('#company-switcher').trigger('submit');

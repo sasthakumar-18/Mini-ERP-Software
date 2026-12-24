@@ -96,6 +96,7 @@ export function initSalesInvoice() {
     let previewRequest = null;
     let previewTimer = null;
     let autoFilledName = '';
+    let ignoreCustomerSearchOpen = false;
     let idempotencyKey = window.crypto?.randomUUID
         ? window.crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -309,12 +310,36 @@ export function initSalesInvoice() {
         `).join('')).removeClass('hidden');
     }
 
-    function selectCustomer(email, name) {
-        autoFilledName = name;
-        $('#customer_search').val(name);
-        $('#customer_email').val(email);
-        $('#customer_name').val(name);
+    function closeCustomerResults() {
         $('#customer-search-results').addClass('hidden').empty();
+    }
+
+    function fillCustomerName(name) {
+        autoFilledName = name;
+        $('#customer_name').val(name).trigger('change');
+        $('#customer_search').val(name);
+        closeCustomerResults();
+    }
+
+    function fillCustomerNameFromEmail(name) {
+        const search = document.getElementById('customer_search');
+
+        ignoreCustomerSearchOpen = true;
+        fillCustomerName(name);
+
+        if (search && document.activeElement === search) {
+            search.blur();
+        }
+
+        window.setTimeout(() => {
+            ignoreCustomerSearchOpen = false;
+            closeCustomerResults();
+        }, 0);
+    }
+
+    function selectCustomer(email, name) {
+        fillCustomerName(name);
+        $('#customer_email').val(email).trigger('change');
         $('#customer-lookup-status').text('Existing customer found. The name was filled in.');
         loadOutstanding(email);
     }
@@ -433,9 +458,7 @@ export function initSalesInvoice() {
 
         $.get($form.data('lookup-url'), { email })
             .done((response) => {
-                autoFilledName = response.data.name;
-                $('#customer_name').val(autoFilledName);
-                $('#customer_search').val(autoFilledName);
+                fillCustomerNameFromEmail(response.data.name);
                 $status.text('Existing customer found. The name was filled in.');
                 loadOutstanding(email);
             })
@@ -459,11 +482,22 @@ export function initSalesInvoice() {
             });
     });
 
+    $('#customer_search').on('mousedown', function () {
+        ignoreCustomerSearchOpen = false;
+    });
+
     $('#customer_search').on('focus click', function () {
+        if (ignoreCustomerSearchOpen) {
+            closeCustomerResults();
+
+            return;
+        }
+
         renderCustomerResults('');
     });
 
     $('#customer_search').on('input', function () {
+        ignoreCustomerSearchOpen = false;
         renderCustomerResults($(this).val());
     });
 
@@ -706,7 +740,7 @@ export function initSalesInvoiceEdit() {
     }
 
     function selectCustomer(id, email, name) {
-        $('#customer_id').val(id);
+        $('#customer_id').val(id).trigger('change');
         $('#customer_search').val(name);
         $('#customer_email').val(email);
         $('#customer_name').val(name);

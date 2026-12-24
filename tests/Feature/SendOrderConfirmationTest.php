@@ -107,9 +107,15 @@ class SendOrderConfirmationTest extends TestCase
         $job->handle();
 
         Mail::assertSent(OrderConfirmationMail::class, function (OrderConfirmationMail $mail): bool {
+            $mail->assertSeeInHtml('Nilgiri Traders');
+            $mail->assertSeeInText('Nilgiri Traders');
+            $mail->assertDontSeeInHtml('Laravel');
+            $mail->assertDontSeeInText('Laravel');
+
             return $mail->hasTo('context@example.com')
                 && $mail->invoice->invoice_number === 'INV-2026-0100'
-                && str_starts_with($mail->pdf, '%PDF');
+                && str_starts_with($mail->pdf, '%PDF')
+                && $mail->envelope()->from?->name === 'Nilgiri Traders';
         });
 
         $this->assertSame($this->company->id, app(CurrentCompany::class)->id());

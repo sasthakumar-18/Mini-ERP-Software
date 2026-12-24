@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
-    <title>@yield('title', 'Dashboard') · {{ config('app.name', 'Order Task') }}</title>
+    <title>@yield('title', 'Dashboard') · {{ config('app.name', 'Store Order and inventory Mini System') }}</title>
 
     @fonts
     @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -15,43 +15,16 @@
         <div id="sidebar-backdrop" class="fixed inset-0 z-30 hidden bg-slate-900/50 lg:hidden"></div>
 
         <aside id="app-sidebar" class="fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col bg-slate-900 text-slate-100 transition-transform lg:translate-x-0">
-            <div class="flex h-16 items-center gap-2 border-b border-slate-800 px-5">
-                <span class="inline-flex h-8 w-8 items-center justify-center rounded-md bg-teal-500 text-sm font-semibold text-white">OT</span>
-                <span class="text-sm font-semibold tracking-wide">Order Task</span>
+            <div class="flex min-h-16 items-center gap-2 border-b border-slate-800 px-4 py-3">
+                <span class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-teal-500 text-sm font-semibold text-white">OT</span>
+                <span class="text-sm font-semibold leading-snug tracking-wide">Store Order and inventory Mini System</span>
             </div>
 
-            <nav class="flex flex-1 flex-col gap-1 overflow-y-auto p-3">
-                @php
-                    $navItems = [
-                        ['label' => 'Dashboard', 'route' => 'dashboard', 'active' => 'dashboard', 'visible' => $canSell ?? false],
-                        ['label' => 'Products', 'route' => 'products.index', 'active' => 'products.*', 'visible' => $canManageOperations ?? false],
-                        ['label' => 'Customers', 'route' => 'customers.index', 'active' => 'customers.*', 'visible' => $canSell ?? false],
-                        ['label' => 'Vendors', 'route' => 'vendors.index', 'active' => 'vendors.*', 'visible' => $canManageOperations ?? false],
-                        ['label' => 'Sales', 'route' => 'sales.invoices.index', 'active' => 'sales.invoices.*', 'visible' => $canSell ?? false],
-                        ['label' => 'Credit notes', 'route' => 'sales.credit-notes.index', 'active' => 'sales.credit-notes.*', 'visible' => $canManageOperations ?? false],
-                        ['label' => 'Sales receipts', 'route' => 'sales.receipts.index', 'active' => 'sales.receipts.*', 'visible' => $canManageOperations ?? false],
-                        ['label' => 'Purchase', 'route' => 'purchases.invoices.index', 'active' => ['purchases.invoices.*', 'purchases.debit-notes.*'], 'visible' => $canManageOperations ?? false],
-                        ['label' => 'Purchase receipts', 'route' => 'purchases.receipts.index', 'active' => 'purchases.receipts.*', 'visible' => $canManageOperations ?? false],
-                        ['label' => 'Inventory', 'route' => 'inventory.index', 'active' => 'inventory.*', 'visible' => $canSell ?? false],
-                        ['label' => 'Reports', 'route' => 'reports.index', 'active' => 'reports.*', 'visible' => $canManageOperations ?? false],
-                        ['label' => 'Companies', 'route' => 'companies.index', 'active' => 'companies.*', 'visible' => $canManageCompaniesAndUsers ?? false],
-                        ['label' => 'Users', 'route' => 'users.index', 'active' => 'users.*', 'visible' => $canManageCompaniesAndUsers ?? false],
-                    ];
-                @endphp
-
-                @foreach ($navItems as $item)
-                    @continue(! $item['visible'])
-                    @php
-                        $active = request()->routeIs(...(array) $item['active']);
-                    @endphp
-                    <a
-                        href="{{ route($item['route']) }}"
-                        class="rounded-md px-3 py-2 text-sm font-medium outline-none focus:ring-2 focus:ring-teal-400 {{ $active ? 'bg-teal-500 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}"
-                    >
-                        {{ $item['label'] }}
-                    </a>
-                @endforeach
-            </nav>
+            <x-sidebar
+                :can-sell="$canSell ?? false"
+                :can-manage-operations="$canManageOperations ?? false"
+                :can-manage-companies-and-users="$canManageCompaniesAndUsers ?? false"
+            />
         </aside>
 
         <div class="flex h-screen min-w-0 flex-1 flex-col lg:pl-64">

@@ -536,7 +536,7 @@ function initCreatePage() {
     }
 
     function selectParty(id, name) {
-        $('#party_id').val(id);
+        $('#party_id').val(id).trigger('change');
         $('#party_search').val(name);
         $('#party-search-results').addClass('hidden').empty();
         loadPartyInvoices(id, []);

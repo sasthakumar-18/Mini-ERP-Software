@@ -136,6 +136,42 @@ class DashboardTest extends TestCase
             ->assertSee('2');
     }
 
+    public function test_dashboard_loads_when_a_paid_invoice_is_later_credited(): void
+    {
+        $this->travelTo('2026-12-23 10:00:00');
+
+        SalesInvoice::factory()->posted()->create([
+            'grand_total_paise' => 20000,
+            'paid_paise' => 20000,
+            'credited_paise' => 5000,
+            'due_date' => '2026-12-01',
+            'payment_status' => PaymentStatus::Paid,
+        ]);
+        SalesInvoice::factory()->posted()->create([
+            'grand_total_paise' => 15000,
+            'paid_paise' => 3000,
+            'credited_paise' => 0,
+            'due_date' => '2026-12-30',
+            'payment_status' => PaymentStatus::Partial,
+        ]);
+        PurchaseInvoice::factory()->posted()->create([
+            'grand_total_paise' => 18000,
+            'paid_paise' => 18000,
+            'debited_paise' => 4000,
+            'due_date' => '2026-12-01',
+            'payment_status' => PaymentStatus::Paid,
+        ]);
+
+        $this->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Total receivable')
+            ->assertSee('₹120.00')
+            ->assertSee('Total payable')
+            ->assertSee('₹0.00')
+            ->assertSee('Overdue')
+            ->assertSee('0');
+    }
+
     public function test_dashboard_lists_recent_invoices_newest_first(): void
     {
         $customer = Customer::factory()->create(['name' => 'Asha Rao']);

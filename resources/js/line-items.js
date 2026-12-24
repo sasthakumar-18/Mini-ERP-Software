@@ -285,7 +285,7 @@ export function initLineItems(options) {
     }
 
     function fillProductRow($row, product, quantity) {
-        $row.find('.js-product').val(String(product.id));
+        $row.find('.js-product').val(String(product.id)).trigger('change');
         $row.find('.js-product-search').val(product.name);
         $row.find('.js-product-code').val(product.code || '');
         $row.find('.js-available-qty').data(
@@ -314,7 +314,7 @@ export function initLineItems(options) {
     }
 
     function clearProductRow($row) {
-        $row.find('.js-product').val('');
+        $row.find('.js-product').val('').trigger('change');
         $row.find('.js-product-search').val('');
         $row.find('.js-product-code').val('');
         $row.find('.js-available-qty').data('stock', 0);

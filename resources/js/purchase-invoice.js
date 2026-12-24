@@ -43,7 +43,7 @@ function renderVendorResults(query) {
 
 function selectVendor(id, name) {
     $('#vendor_search').val(name);
-    $('#vendor_id').val(id);
+    $('#vendor_id').val(id).trigger('change');
     $('#vendor-search-results').addClass('hidden').empty();
     loadVendorOutstanding(id);
 }

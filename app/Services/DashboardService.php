@@ -161,14 +161,14 @@ class DashboardService
             ->where('status', DocumentStatus::Posted)
             ->whereNotNull('due_date')
             ->whereDate('due_date', '<', $today)
-            ->whereRaw('grand_total_paise - credited_paise - paid_paise > 0')
+            ->outstanding()
             ->count();
 
         $purchases = PurchaseInvoice::query()
             ->where('status', DocumentStatus::Posted)
             ->whereNotNull('due_date')
             ->whereDate('due_date', '<', $today)
-            ->whereRaw('grand_total_paise - debited_paise - paid_paise > 0')
+            ->outstanding()
             ->count();
 
         return $sales + $purchases;

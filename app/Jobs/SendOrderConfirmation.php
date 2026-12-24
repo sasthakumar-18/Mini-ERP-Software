@@ -52,7 +52,7 @@ class SendOrderConfirmation implements ShouldQueue, ShouldQueueAfterCommit
 
         $currentCompany->set($company, $this->userId);
 
-        $invoice = $this->invoice->fresh(['customer', 'items']);
+        $invoice = $this->invoice->fresh(['customer', 'items', 'company']);
 
         if ($invoice === null || $invoice->customer === null) {
             Log::warning('Order confirmation skipped because the invoice or customer is missing.', [

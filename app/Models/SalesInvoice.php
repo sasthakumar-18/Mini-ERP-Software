@@ -8,6 +8,8 @@ use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToCompany;
 use Database\Factories\SalesInvoiceFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -82,6 +84,16 @@ class SalesInvoice extends Model
             0,
             (int) $this->grand_total_paise - (int) $this->credited_paise - (int) $this->paid_paise,
         ));
+    }
+
+    /**
+     * Compare settled amounts with addition so MySQL unsigned money columns
+     * cannot underflow when paid plus credited exceeds the grand total.
+     */
+    #[Scope]
+    protected function outstanding(Builder $query): void
+    {
+        $query->whereRaw('grand_total_paise > credited_paise + paid_paise');
     }
 
     public function customer(): BelongsTo

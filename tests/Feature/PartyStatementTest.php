@@ -218,9 +218,53 @@ class PartyStatementTest extends TestCase
             ->assertJsonPath('advance_paise', 0);
     }
 
+    public function test_customer_outstanding_treats_a_paid_then_credited_invoice_as_settled(): void
+    {
+        $customer = Customer::factory()->create(['email' => 'asha@example.com']);
+        SalesInvoice::factory()->posted()->for($customer)->create([
+            'grand_total_paise' => 20000,
+            'paid_paise' => 20000,
+            'credited_paise' => 5000,
+            'payment_status' => PaymentStatus::Paid,
+        ]);
+        SalesInvoice::factory()->posted()->for($customer)->create([
+            'grand_total_paise' => 15000,
+            'paid_paise' => 3000,
+            'credited_paise' => 0,
+            'payment_status' => PaymentStatus::Partial,
+        ]);
+
+        $this->getJson('/api/customers/'.urlencode($customer->email).'/outstanding')
+            ->assertOk()
+            ->assertJsonPath('outstanding_paise', 12000)
+            ->assertJsonPath('advance_paise', 0);
+    }
+
     public function test_vendor_outstanding_endpoint_returns_stored_invoice_balances(): void
     {
         $vendor = Vendor::factory()->create();
+        PurchaseInvoice::factory()->posted()->for($vendor)->create([
+            'grand_total_paise' => 30000,
+            'paid_paise' => 10000,
+            'debited_paise' => 5000,
+            'payment_status' => PaymentStatus::Partial,
+        ]);
+
+        $this->getJson(route('purchases.invoices.vendor-outstanding', $vendor))
+            ->assertOk()
+            ->assertJsonPath('outstanding_paise', 15000)
+            ->assertJsonPath('advance_paise', 0);
+    }
+
+    public function test_vendor_outstanding_treats_a_paid_then_debited_invoice_as_settled(): void
+    {
+        $vendor = Vendor::factory()->create();
+        PurchaseInvoice::factory()->posted()->for($vendor)->create([
+            'grand_total_paise' => 18000,
+            'paid_paise' => 18000,
+            'debited_paise' => 4000,
+            'payment_status' => PaymentStatus::Paid,
+        ]);
         PurchaseInvoice::factory()->posted()->for($vendor)->create([
             'grand_total_paise' => 30000,
             'paid_paise' => 10000,

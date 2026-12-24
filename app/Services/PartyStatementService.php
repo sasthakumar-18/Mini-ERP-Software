@@ -228,7 +228,7 @@ class PartyStatementService
         return (int) SalesInvoice::query()
             ->where('status', DocumentStatus::Posted)
             ->when($customer, fn ($query) => $query->where('customer_id', $customer->id))
-            ->selectRaw('COALESCE(SUM(CASE WHEN grand_total_paise - credited_paise - paid_paise > 0 THEN grand_total_paise - credited_paise - paid_paise ELSE 0 END), 0) as outstanding_paise')
+            ->selectRaw('COALESCE(SUM(CASE WHEN grand_total_paise > credited_paise + paid_paise THEN grand_total_paise - credited_paise - paid_paise ELSE 0 END), 0) as outstanding_paise')
             ->value('outstanding_paise');
     }
 
@@ -237,7 +237,7 @@ class PartyStatementService
         return (int) PurchaseInvoice::query()
             ->where('status', DocumentStatus::Posted)
             ->when($vendor, fn ($query) => $query->where('vendor_id', $vendor->id))
-            ->selectRaw('COALESCE(SUM(CASE WHEN grand_total_paise - debited_paise - paid_paise > 0 THEN grand_total_paise - debited_paise - paid_paise ELSE 0 END), 0) as outstanding_paise')
+            ->selectRaw('COALESCE(SUM(CASE WHEN grand_total_paise > debited_paise + paid_paise THEN grand_total_paise - debited_paise - paid_paise ELSE 0 END), 0) as outstanding_paise')
             ->value('outstanding_paise');
     }
 

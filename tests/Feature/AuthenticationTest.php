@@ -29,6 +29,7 @@ class AuthenticationTest extends TestCase
         $this->get(route('login'))
             ->assertOk()
             ->assertSee('Sign in')
+            ->assertSee('Store Order and inventory Mini System')
             ->assertSee('Email')
             ->assertSee('Password');
     }
